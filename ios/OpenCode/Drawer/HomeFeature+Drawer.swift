@@ -13,7 +13,11 @@ extension HomeFeature {
       // Server Flow: a switch-back note is seen once, with the drawer.
       guard isOpen else {
         state.serverSwitchNote = nil
-        return .none
+        // Answer on the open session's row: its folded question opens now
+        // the drawer is out of the way.
+        guard state.unfoldsDockOnDrawerClose else { return .none }
+        state.unfoldsDockOnDrawerClose = false
+        return .send(.sessionDetail(.presented(.requestDock(.unfoldRequested))))
       }
       // The reader is about to choose a session: read the likeliest ones
       // again now, so the one they open already has what's new.
@@ -141,6 +145,41 @@ extension HomeFeature {
 
     case .drawerOpenRequestHandled:
       state.drawerOpenRequest = nil
+      return .none
+
+    case let .answerTapped(sessionID):
+      return answerFromDrawer(&state, sessionID: sessionID)
+
+    case let .requestSheet(.presented(.requestSheetJumpTapped(requestID))):
+      return jumpFromRequestSheet(&state, requestID: requestID)
+
+    case .requestSheet(.presented(.requestDock(.responseFinished(_, _, nil, _)))),
+         .requestSheet(.presented(.pendingRequestsResponse(_, .success))):
+      // Answered (here or elsewhere) with nothing left waiting: the sheet
+      // goes. Its answer's `.success` haptic has played.
+      if let sheet = state.requestSheet, !sheet.hasPendingRequests, sheet.respondingRequestIDs.isEmpty {
+        state.closeRequestSheet()
+      }
+      return .none
+
+    case .requestSheet(.dismiss):
+      // Closed: what it answered stays answered when the session opens.
+      state.keepRequestSheetState()
+      return .none
+
+    case .requestSheet(.presented):
+      // A request the sheet showed was cleared here (Dismiss on a settled
+      // form, Deny on a settled approval): with nothing left, it goes too,
+      // never down to its first read's Loading line.
+      guard let sheet = state.requestSheet else { return .none }
+      if sheet.hasPendingRequests {
+        state.requestSheetShowedRequest = true
+      } else if state.requestSheetShowedRequest, sheet.respondingRequestIDs.isEmpty {
+        state.closeRequestSheet()
+      }
+      return .none
+
+    case .requestSheet:
       return .none
 
     case let .sessionTapped(sessionID):
@@ -642,5 +681,141 @@ extension HomeFeature.State {
   var lastViewedOrNewestSession: OpenCodeSession? {
     lastViewedSessionIDs[server.persistenceID].flatMap { id in sessions.first { $0.id == id } }
       ?? sessions.filter { $0.parentID == nil && !$0.isArchived }.max { $0.updatedAt < $1.updatedAt }
+  }
+}
+
+// MARK: Answer from the drawer
+
+extension HomeFeature {
+  /// The waiting dot on `sessionID`'s row. Another session's request opens
+  /// in the sheet; the open session's dock already shows it, so the drawer
+  /// closes and a question folded to its bar opens.
+  func answerFromDrawer(_ state: inout State, sessionID: String) -> Effect<Action> {
+    if state.sessionDetail?.session?.id == sessionID {
+      // A subagent pushed over it: back to the session, as a row tap goes,
+      // so the dock that unfolds is the one on screen.
+      if !state.subagentStack.isEmpty { state.popSubagents(toDepth: 0, now: now) }
+      guard state.isDrawerOpen else {
+        return .send(.sessionDetail(.presented(.requestDock(.unfoldRequested))))
+      }
+      state.unfoldsDockOnDrawerClose = true
+      state.drawerCloseRequests += 1
+      return .none
+    }
+    guard let session = state.sessions.first(where: { $0.id == sessionID }) else { return .none }
+    state.requestSheet = state.makeRequestSheet(for: session)
+    state.requestSheetShowedRequest = state.requestSheet?.hasPendingRequests == true
+    return .none
+  }
+
+  /// The sheet's Jump to question: the sheet goes, the request's own
+  /// session opens (a subagent's too), and the link waits for its screen.
+  func jumpFromRequestSheet(_ state: inout State, requestID: String) -> Effect<Action> {
+    guard let sheet = state.requestSheet, let root = sheet.session else { return .none }
+    let owner: String
+    let link: OpenCodeToolLink?
+    if let form = sheet.formRequests.first(where: { $0.id == requestID }) {
+      owner = form.sessionID == "global" ? root.id : form.sessionID
+      link = form.tool
+    } else if let permission = sheet.permissionRequests.first(where: { $0.id == requestID }) {
+      owner = permission.sessionID
+      link = permission.source?.link
+    } else {
+      return .none
+    }
+    guard let link else { return .none }
+    state.closeRequestSheet()
+    // Home lists a page of roots, and only roots are its drawer's rows and
+    // its attention's roots: a subagent comes from the sheet's family read
+    // and is pushed over the root, through any subagents between them,
+    // without joining that list.
+    var chain: [OpenCodeSession] = []
+    if owner != root.id, !state.sessions.contains(where: { $0.id == owner }) {
+      guard let subagent = sheet.familySessions.first(where: { $0.id == owner }) else { return .none }
+      chain = [subagent]
+      var parentID = subagent.parentID
+      while let id = parentID, id != root.id,
+            let parent = sheet.familySessions.first(where: { $0.id == id }),
+            !chain.contains(where: { $0.id == id }) {
+        chain.insert(parent, at: 0)
+        parentID = parent.parentID
+      }
+      guard parentID == root.id else { return .none }
+    }
+    state.pendingRequestJump = PendingRequestJump(sessionID: owner, link: link)
+    // The session comes forward from under the drawer, as a row tap brings it.
+    if state.isDrawerOpen { state.drawerCloseRequests += 1 }
+    guard !chain.isEmpty else {
+      let open = reduceDrawer(into: &state, action: .sessionTapped(owner))
+      return .merge(open, releaseRequestJump(&state))
+    }
+    let open = reduceDrawer(into: &state, action: .sessionTapped(root.id))
+    guard state.sessionDetail?.session?.id == root.id, state.catchUp == nil else {
+      state.pendingRequestJump = nil
+      return open
+    }
+    state.popSubagents(toDepth: 0, now: now)
+    for session in chain { state.pushSubagent(session, now: now) }
+    let reads = cancelBackgroundTranscriptReads(&state, including: Set(chain.map(\.id)))
+    return .merge(open, reads, releaseRequestJump(&state))
+  }
+
+  /// Hands the waiting jump to its session once that screen is on top. It
+  /// keeps while its subagent waits for the parent to open under it; any
+  /// other session opening drops it.
+  func releaseRequestJump(_ state: inout State) -> Effect<Action> {
+    guard let pending = state.pendingRequestJump else { return .none }
+    if state.topDetail?.session?.id == pending.sessionID {
+      state.pendingRequestJump = nil
+      return forwardToSession(state, sessionID: pending.sessionID, .jumpToRequest(pending.link))
+    }
+    if state.pendingSubagentPush?.id == pending.sessionID { return .none }
+    state.pendingRequestJump = nil
+    return .none
+  }
+}
+
+extension HomeFeature.State {
+  /// The sheet's requests, answers and completed IDs go into its session's
+  /// snapshot, so opening the session later never docks again what the
+  /// sheet answered (or seeds answers it changed) before the first read.
+  mutating func keepRequestSheetState() {
+    guard let sheet = requestSheet, let id = sheet.session?.id, var snapshot = sessionSnapshots[id] else { return }
+    snapshot.family = sheet.familySessions
+    snapshot.familyReadAt = sheet.familyReadAt
+    snapshot.permissions = sheet.permissionRequests
+    snapshot.forms = sheet.formRequests
+    snapshot.formAnswers = sheet.formAnswers
+    snapshot.questionPageIndices = sheet.questionPageIndices
+    snapshot.collapsedRequests = sheet.requestDock.collapsedRequestIDs
+    snapshot.answerDrafts = sheet.answerDraftsIncludingBar
+    snapshot.hasLoadedRequests = sheet.hasLoadedPendingRequests
+    snapshot.completedRequests = sheet.requestDock.completedRequestStorage
+    snapshot.selectedRequest = sheet.selectedRequestID
+    sessionSnapshots[id] = snapshot
+  }
+
+  /// The sheet goes, keeping what it answered (`keepRequestSheetState`).
+  mutating func closeRequestSheet() {
+    keepRequestSheetState()
+    requestSheet = nil
+  }
+
+  /// The request sheet's screen state: built directly, never through
+  /// `makeDetail` (no navigation step, voice retarget or consumed opening
+  /// state), seeded from the session's snapshot, and read once: polling
+  /// stays paused, and Home's pause sync never touches it.
+  func makeRequestSheet(for session: OpenCodeSession) -> SessionFeature.State {
+    var sheet = SessionFeature.State(
+      server: server,
+      session: session,
+      projects: projects,
+      isRunning: activeSessionIDs.contains(session.id)
+    )
+    seedSessionSnapshot(into: &sheet)
+    sheet.isPollingPaused = true
+    sheet.streamIsHealthy = isEventStreamLive
+    sheet.requestsConnectionIsAvailable = isConnected
+    return sheet
   }
 }

@@ -332,7 +332,11 @@ extension HomeFeature {
     _ action: SessionFeature.Action,
     where matching: (SessionFeature.State) -> Bool = { _ in true }
   ) -> Effect<Action> {
-    let pushed = forwardToSubagents(state, action, where: matching)
+    var pushed = forwardToSubagents(state, action, where: matching)
+    // The drawer's request sheet follows the server as an open screen does.
+    if let sheet = state.requestSheet, matching(sheet) {
+      pushed = .merge(pushed, .send(.requestSheet(.presented(action))))
+    }
     guard let detail = state.sessionDetail, matching(detail) else { return pushed }
     return .merge(.send(.sessionDetail(.presented(action))), pushed)
   }

@@ -172,7 +172,8 @@ extension HomeFeature {
   func requestsDisconnected(_ state: State) -> Effect<Action> {
     .merge(
       state.sessionDetail == nil ? .none : .send(.sessionDetail(.presented(.requestsConnectionChanged(false)))),
-      forwardToSubagents(state, .requestsConnectionChanged(false))
+      forwardToSubagents(state, .requestsConnectionChanged(false)),
+      state.requestSheet == nil ? .none : .send(.requestSheet(.presented(.requestsConnectionChanged(false))))
     )
   }
 }

@@ -159,14 +159,11 @@ struct RequestReviewView: View {
 
   /// Your own answer, in the dock's words.
   private func answerField(hasOptions: Bool, multiple: Bool = false, text: Binding<String>) -> some View {
-    TextField(hasOptions ? (multiple ? "Add your own" : "Answer in your own words") : "Your answer", text: text, axis: .vertical)
-      .font(.body)
-      .lineLimit(1...4)
-      .focused($answerFocused)
-      .padding(.vertical, 11)
-      .frame(minHeight: 44)
-      .overlay(alignment: .top) { Divider() }
-      .accessibilityLabel("Your answer")
+    RequestAnswerField(
+      placeholder: RequestAnswerField.placeholder(hasOptions: hasOptions, multiple: multiple),
+      text: text,
+      focus: $answerFocused
+    )
   }
 
   @ViewBuilder private var actions: some View {
