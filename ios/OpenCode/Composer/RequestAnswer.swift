@@ -68,6 +68,10 @@ struct RequestDockFeature {
     /// Docked questions dragged down to their bar; tapping or dragging the
     /// bar up brings them back.
     var collapsedRequestIDs: Set<String> = []
+    /// Bumped by Answer on the open session's drawer row: the dock view
+    /// opens a docked question folded to its bar on the settle spring
+    /// (`RequestDockView.settleCollapse`), as a tap on the bar does.
+    var unfoldRequests = 0
     var requestLoadError: String?
     var requestLoadAttempt: LoadAttempt?
     var requestFailureAwaitingReconnect = false
@@ -316,6 +320,8 @@ struct RequestDockFeature {
     case barSent(requestID: String)
     /// Jump to question: the chat goes to the message that asked.
     case jumpTapped(String)
+    /// Answer on this session's drawer row: a folded question opens.
+    case unfoldRequested
   }
 
   var body: some Reducer<State, Action> {
@@ -339,6 +345,12 @@ struct RequestDockFeature {
       case let .formValueChanged(formID, key, value):
         guard !state.respondingRequestIDs.contains(formID) else { return .none }
         state.setFormAnswer(formID: formID, key: key, value: value)
+        return .none
+
+      case .unfoldRequested:
+        // Only the token: the view opens the fold on its own spring, so
+        // the glass hears it is settling (#359).
+        state.unfoldRequests &+= 1
         return .none
 
       case .permissionReplyTapped,

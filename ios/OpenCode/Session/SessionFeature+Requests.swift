@@ -195,7 +195,17 @@ extension SessionFeature {
     case .requestDock(.reviewRequestSelected),
          .requestDock(.questionPageChanged),
          .requestDock(.collapseChanged),
-         .requestDock(.formValueChanged):
+         .requestDock(.formValueChanged),
+         .requestDock(.unfoldRequested):
+      return .none
+
+    case .requestSheetAppeared:
+      // The drawer's sheet never runs `.task`: it reads the root's family,
+      // so a subagent's request shows, and its requests at once.
+      return .merge(refreshFamily(&state), .send(.requestDock(.refreshTapped)))
+
+    case .requestSheetJumpTapped:
+      // Home dismisses the sheet and opens the request's session.
       return .none
 
     case let .requestDock(.sheetTapped(id)):
