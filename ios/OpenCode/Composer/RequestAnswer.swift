@@ -140,6 +140,15 @@ struct RequestDockFeature {
       return reviewRequestIDs.first
     }
 
+    /// The message and call that asked `id`, for Jump to question.
+    func jumpLink(for id: String) -> OpenCodeToolLink? {
+      if let permission = permissionRequests.first(where: { $0.id == id }) { return permission.source?.link }
+      return formRequests.first(where: { $0.id == id })?.tool
+    }
+
+    /// The docked request knows where it was asked: the dock offers Jump.
+    var canJump: Bool { dockRequestID.flatMap(jumpLink(for:)) != nil }
+
     func isOnlyReturn(_ text: String) -> Bool {
       guard isAnswering else { return false }
       return text == answerBarBaseline + "\n"
@@ -305,6 +314,8 @@ struct RequestDockFeature {
     /// Dictation into the answer bar finished and is ready to send for the
     /// request it was recorded for.
     case barSent(requestID: String)
+    /// Jump to question: the chat goes to the message that asked.
+    case jumpTapped(String)
   }
 
   var body: some Reducer<State, Action> {
@@ -339,7 +350,8 @@ struct RequestDockFeature {
            .formCancelTapped,
            .dismissTapped,
            .customMarkTapped,
-           .barSent:
+           .barSent,
+           .jumpTapped:
         return .none
       }
     }

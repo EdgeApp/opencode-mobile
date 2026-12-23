@@ -150,7 +150,8 @@ extension TranscriptListViewController {
         }
       case .history:
         if previousConfiguration?.isLoadingEarlier != configuration.isLoadingEarlier
-            || previousConfiguration?.earlierHistoryError != configuration.earlierHistoryError {
+            || previousConfiguration?.earlierHistoryError != configuration.earlierHistoryError
+            || previousConfiguration?.historyNotice != configuration.historyNotice {
           changedItems.append(item)
           reconfiguredItems.append(item)
         }

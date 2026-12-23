@@ -36,6 +36,19 @@ extension EnvironmentValues {
   @Entry var transcriptLayoutTuning = TranscriptLayoutTuning()
 }
 
+/// A row the chat is asked to show: the message holding a waiting request
+/// (Jump to question). `token` tells one ask from the next for the same row.
+nonisolated struct TranscriptJumpTarget: Equatable, Sendable {
+  var token: Int
+  /// The session that asked for it: the list ignores another session's,
+  /// which its bridge can still hold as a new session swaps in.
+  var sessionID: String?
+  /// The row to land on (the asking tool call), when the message has one.
+  var itemID: String
+  /// Its message: where to land when the call has no row of its own.
+  var messageID: String
+}
+
 @MainActor
 @Observable
 final class SessionScrollEdgeBridge {
@@ -87,6 +100,9 @@ final class SessionScrollEdgeBridge {
   /// Incremented when the reader taps Jump to latest; observed only by
   /// `TranscriptListHost`.
   var jumpRequest: Int = 0
+  /// The row Jump to question asks the transcript to show; observed only by
+  /// `TranscriptListHost`.
+  var jumpTarget: TranscriptJumpTarget?
   /// Whether the list's scroll behavior currently shows Jump to latest.
   private(set) var showsJumpButton = false
 
@@ -141,6 +157,7 @@ final class SessionScrollEdgeBridge {
 struct TranscriptListView: UIViewControllerRepresentable {
   var configuration: TranscriptListViewController.Configuration
   var jumpRequest: Int
+  var jumpTarget: TranscriptJumpTarget? = nil
   /// The composer's own height above the bottom safe area or the keyboard.
   var composerHeight: CGFloat
   let scrollEdgeBridge: SessionScrollEdgeBridge
@@ -183,6 +200,9 @@ struct TranscriptListView: UIViewControllerRepresentable {
     )
     controller.setShowsJumpButton = Self.jumpButtonUpdater(for: controller, bridge: scrollEdgeBridge)
     controller.lastJumpRequest = jumpRequest
+    // A target set before this list existed was for the one it replaced.
+    controller.lastJumpTargetToken = jumpTarget?.token
+    controller.lastJumpTargetSessionID = configuration.sessionID
     controller.onOpenFile = onOpenFile
     return controller
   }
@@ -198,7 +218,8 @@ struct TranscriptListView: UIViewControllerRepresentable {
       top: top,
       reduceMotion: context.environment.accessibilityReduceMotion,
       layoutTuning: layoutTuning,
-      jumpRequest: jumpRequest
+      jumpRequest: jumpRequest,
+      jumpTarget: jumpTarget
     )
   }
 }

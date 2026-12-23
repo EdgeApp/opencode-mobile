@@ -4,6 +4,30 @@ import Foundation
 // Each setter writes only a change: writing through `requestDock` tells every
 // reader of the dock it changed, so an unchanged poll would redraw the screen.
 extension SessionFeature.State {
+    /// Jump to question's link for request `id`, offered only where the jump
+    /// can be made: the request names its message, and it was asked in this
+    /// screen's session or in one of its family the family read holds (the
+    /// dock's `.jumpTapped` pushes that one). `throughParents` (the request
+    /// sheet) also needs each parent between it and this session, which
+    /// `HomeFeature.jumpFromRequestSheet` pushes in turn. A subagent's
+    /// request that arrives before the family read shows no Jump until it
+    /// lands, rather than a Jump that does nothing.
+    func routedJumpLink(for id: String, throughParents: Bool = false) -> OpenCodeToolLink? {
+      guard let link = requestDock.jumpLink(for: id) else { return nil }
+      let owner = permissionRequests.first(where: { $0.id == id })?.sessionID
+        ?? formRequests.first(where: { $0.id == id })?.sessionID
+      guard let owner, owner != "global", let here = session?.id, owner != here else { return link }
+      guard var member = familySessions.first(where: { $0.id == owner }) else { return nil }
+      guard throughParents else { return link }
+      for _ in familySessions.indices {
+        guard let parentID = member.parentID else { return nil }
+        if parentID == here { return link }
+        guard let parent = familySessions.first(where: { $0.id == parentID }) else { return nil }
+        member = parent
+      }
+      return nil
+    }
+
     typealias RequestLoadAttempt = RequestDockFeature.State.LoadAttempt
     var permissionRequests: [OpenCodePermissionRequest] {
       get { requestDock.permissionRequests }

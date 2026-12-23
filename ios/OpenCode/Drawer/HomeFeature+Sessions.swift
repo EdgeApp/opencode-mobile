@@ -236,6 +236,34 @@ extension HomeFeature {
         guard state.topDetail?.session?.id != session.id else { return .none }
         state.pushSubagent(session)
         return cancelBackgroundTranscriptReads(&state, including: [session.id])
+      case let .jumpToSubagentRequest(session, link):
+        // A Catch Up card swaps its family in place, then jumps there.
+        if state.catchUp != nil {
+          return .concatenate(
+            .send(.sessionDetail(.presented(.familyPicked(session.id)))),
+            .send(.sessionDetail(.presented(.jumpToRequest(link))))
+          )
+        }
+        // A screen already in the stack (the root, or a subagent under the
+        // top one) is gone back to, never pushed again; one that isn't is
+        // pushed over its parent, as tapping it in the drawer would.
+        var reads: Effect<Action> = .none
+        if state.sessionDetail?.session?.id == session.id {
+          state.popSubagents(toDepth: 0)
+        } else if let index = state.subagentStack.firstIndex(where: { $0.session?.id == session.id }) {
+          state.popSubagents(toDepth: index + 1)
+        } else {
+          if let parentID = session.parentID {
+            if let index = state.subagentStack.firstIndex(where: { $0.session?.id == parentID }) {
+              state.popSubagents(toDepth: index + 1)
+            } else if state.sessionDetail?.session?.id == parentID {
+              state.popSubagents(toDepth: 0)
+            }
+          }
+          state.pushSubagent(session)
+          reads = cancelBackgroundTranscriptReads(&state, including: [session.id])
+        }
+        return .merge(reads, forwardToSession(state, sessionID: session.id, .jumpToRequest(link)))
       case let .resolveSessionLinks(ids):
         return resolveSessionLinks(ids, into: &state)
       case let .openSessionLink(id):

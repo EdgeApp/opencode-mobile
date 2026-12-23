@@ -169,6 +169,33 @@ final class ApprovalFlowTests: FixtureUITestCase {
     capture("12-submit-retry-succeeded")
   }
 
+  /// Jump to question: the dock's Jump takes the transcript up to the
+  /// message that asked, so Claude's lead-in, a screen and more above the
+  /// dock, can be read. The dock stays, with the question still waiting.
+  func testJumpToQuestionScrollsToTheAsk() async throws {
+    try await startApproval(mode: "jump")
+    let jump = button("request-jump")
+    XCTAssertTrue(jump.waitForExistence(timeout: 8))
+    XCTAssertEqual(jump.label, "Jump to question")
+    try await waitUntilStill([requestDock])
+    let leadIn = text(containing: "I read the merged changes since the last release")
+    let onScreen = {
+      leadIn.exists && leadIn.frame.minY >= self.app.frame.minY && leadIn.frame.maxY <= self.requestDock.frame.minY
+    }
+    XCTAssertFalse(onScreen(), "The lead-in starts off screen above the dock")
+    capture("jump-01-before")
+
+    tap(jump)
+    try await waitUntil(onScreen)
+    try await waitUntilStill([leadIn])
+    // It rests near the top, under the header, not just anywhere on screen.
+    XCTAssertLessThan(leadIn.frame.minY, app.frame.height * 0.3)
+    capture("jump-02-landed")
+    XCTAssertTrue(requestDock.exists)
+    XCTAssertTrue(button("This week’s build").exists)
+    XCTAssertTrue(app.buttons["request-jump"].exists)
+  }
+
   /// p229: a drag down on the docked question folds it to a bar above the
   /// composer, a tap on the bar brings it back, and a refused send reads one
   /// quiet line with Send turned Retry.
