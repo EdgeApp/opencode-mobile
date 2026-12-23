@@ -63,6 +63,7 @@
         "GauntletTests/testWorkingSubagentKeepsIdleParentBusyAndOpensFromComposer()",
         "InAppNoticeLabTests",
         "ProjectIconStillsTests",
+        "RequestSheetTests",
         "ServerFlowLabTests",
         "SessionLabTests/testCaptureDrawerSettingsAndDraft()",
         "SessionLabTests/testCatchUpCountsRollAcrossCarriesAndUndo()",

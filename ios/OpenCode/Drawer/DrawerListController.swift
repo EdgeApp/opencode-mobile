@@ -497,7 +497,8 @@ final class DrawerListController: UIViewController, UICollectionViewDelegate {
       archive: { store.send(.inboxSidebar(.archiveTapped(sessionID: id, title: session.title))) },
       delete: { store.send(.deleteSessionTapped(id)) },
       movePinUp: { store.send(.movePinUp(id)) },
-      movePinDown: { store.send(.movePinDown(id)) }
+      movePinDown: { store.send(.movePinDown(id)) },
+      answer: row.indicator == .attention ? { store.send(.answerTapped(id)) } : nil
     )
   }
 

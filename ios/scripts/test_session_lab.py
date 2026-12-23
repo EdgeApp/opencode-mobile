@@ -803,6 +803,68 @@ class SessionLabTests(unittest.TestCase):
         self.assertEqual(len(self.request("/api/session?parentID=null&archived=true&limit=50")[1]["data"]), 9)
         self.assertEqual(self.patch(f"/api/session/{archived}", {"archived": False}), 404)
 
+    def test_other_session_questions_and_approvals_wait_and_settle_through_the_api(self):
+        self.select("intro")
+        where = "?location[directory]=" + lab.approvals.DIRECTORY
+        self.assertEqual(self.request("/lab/other-session", {"action": "question"})[0], 400)
+        self.assertEqual(self.request("/lab/other-session", {"action": "add"})[0], 200)
+        self.assertEqual(self.request("/lab/other-session", {"action": "question"})[0], 200)
+        self.assertEqual(self.request("/lab/other-session", {"action": "question"})[0], 200)
+        forms = [f for f in self.request("/api/form" + where)[1]["data"] if f["sessionID"] == lab.OTHER_UPLOAD]
+        self.assertEqual(len(forms), 2)
+        first, second = forms
+        self.assertNotEqual(first["id"], second["id"])
+        self.assertEqual(first["metadata"]["tool"]["messageID"], "msg_other_upload_reply")
+        self.assertEqual([e["form"]["id"] for e in self.events("form.created")], [first["id"], second["id"]])
+        # The linked message is the session's own assistant message.
+        messages = self.request(f"/api/session/{lab.OTHER_UPLOAD}/message")[1]["data"]
+        self.assertIn(first["metadata"]["tool"]["messageID"], [m["id"] for m in messages])
+
+        # Replying settles one; the other still waits.
+        reply = f"/api/session/{lab.OTHER_UPLOAD}/form/{first['id']}/reply"
+        self.assertEqual(self.request(reply, {"bad": 1})[0], 422)
+        self.assertEqual(self.request(reply, {"answer": {"q0": "Unit"}})[0], 204)
+        self.assertEqual(self.events("form.replied")[-1], {"sessionID": lab.OTHER_UPLOAD, "id": first["id"]})
+        left = [f["id"] for f in self.request("/api/form" + where)[1]["data"] if f["sessionID"] == lab.OTHER_UPLOAD]
+        self.assertEqual(left, [second["id"]])
+        self.assertEqual(self.request(reply, {"answer": {"q0": "Unit"}})[0], 404)
+        self.assertEqual(self.delete(f"/api/session/{lab.OTHER_UPLOAD}/form/{second['id']}"), 204)
+        self.assertEqual(self.events("form.cancelled")[-1], {"sessionID": lab.OTHER_UPLOAD, "id": second["id"]})
+
+        # Approvals append, carry their tool source, and settle the same way.
+        self.assertEqual(self.request("/lab/other-session", {"action": "input"})[0], 200)
+        self.assertEqual(self.request("/lab/other-session", {"action": "input"})[0], 200)
+        asks = [p for p in self.request("/api/permission/request" + where)[1]["data"] if p["sessionID"] == lab.OTHER_UPLOAD]
+        self.assertEqual([p["id"] for p in asks][0], "per_lab_other_upload")
+        self.assertEqual(len(asks), 2)
+        self.assertEqual(asks[0]["source"]["type"], "tool")
+        self.assertEqual(asks[0]["source"]["messageID"], "msg_other_upload_reply")
+        allow = f"/api/session/{lab.OTHER_UPLOAD}/permission/{asks[0]['id']}/reply"
+        self.assertEqual(self.request(allow, {"decision": "once"})[0], 204)
+        self.assertEqual(self.events("permission.replied")[-1], {"sessionID": lab.OTHER_UPLOAD, "id": asks[0]["id"]})
+        left = [p["id"] for p in self.request("/api/permission/request" + where)[1]["data"] if p["sessionID"] == lab.OTHER_UPLOAD]
+        self.assertEqual(left, [asks[1]["id"]])
+        # The lab's state records each reply, and what still waits.
+        state = self.request("/lab/state")[1]
+        self.assertEqual([(r["kind"], r["id"], r["method"]) for r in state["otherReplies"]],
+                         [("form", first["id"], "POST"), ("form", second["id"], "DELETE"), ("permission", asks[0]["id"], "POST")])
+        self.assertEqual(state["otherReplies"][0]["body"], {"answer": {"q0": "Unit"}})
+        self.assertEqual(state["otherPendingIDs"], [asks[1]["id"]])
+
+        # An ask after one settled is new, never a settled id again.
+        self.assertEqual(self.request("/lab/other-session", {"action": "input"})[0], 200)
+        self.assertEqual(self.request("/lab/other-session", {"action": "question"})[0], 200)
+        waiting = [p["id"] for p in self.request("/api/permission/request" + where)[1]["data"] if p["sessionID"] == lab.OTHER_UPLOAD]
+        self.assertEqual(len(waiting), 2)
+        self.assertNotIn(asks[0]["id"], waiting)
+        self.assertEqual(len(set(waiting)), 2)
+        form = [f["id"] for f in self.request("/api/form" + where)[1]["data"] if f["sessionID"] == lab.OTHER_UPLOAD]
+        # Answer settles everything waiting, each with its own event.
+        self.assertEqual(self.request("/lab/other-session", {"action": "answer"})[0], 200)
+        self.assertEqual([e["id"] for e in self.events("permission.replied")[-2:]], waiting)
+        self.assertEqual(self.events("form.replied")[-1], {"sessionID": lab.OTHER_UPLOAD, "id": form[0]})
+        self.assertEqual(self.request("/lab/state")[1]["otherPendingIDs"], [])
+
     def test_long_title_sessions_archive_like_other_sessions(self):
         self.select("intro")
         self.assertEqual(self.request("/lab/other-session", {"action": "long-titles"})[0], 200)
