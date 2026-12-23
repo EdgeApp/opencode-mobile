@@ -186,6 +186,13 @@ extension HomeFeature {
 
     detailReducer
 
+    // The request sheet's Jump: its link goes to the session once that
+    // session's screen is on top, after whichever tap opened it.
+    Reduce { state, action in
+      guard case .sessionTapped = action else { return .none }
+      return releaseRequestJump(&state)
+    }
+
     Reduce(runPostDetailMaintenance)
   }
 
@@ -235,7 +242,7 @@ extension HomeFeature {
     // or only update the transcript cache.
     var reconcilesCatchUp = true
     switch action {
-    case .sessionDetail, .subagentStack,
+    case .sessionDetail, .subagentStack, .requestSheet,
          .serverEvent(.contentBatch), .serverEvent(.messageInvalidated),
          .catchUp,
          .transcriptPrefetched, .cachedTranscriptRefreshed, .selectedTranscriptResponse,
@@ -282,6 +289,10 @@ extension HomeFeature {
       return true
     }
     if case .sessionDetail = action, state.sessionDetail == nil {
+      return true
+    }
+    // A dismissed request sheet's late answers and reads.
+    if case .requestSheet(.presented) = action, state.requestSheet == nil {
       return true
     }
     return false
@@ -499,6 +510,10 @@ extension HomeFeature {
 #endif
     return withOnboarding
     .forEach(\.subagentStack, action: \.subagentStack) {
+      session.boxed()
+    }
+    .boxed()
+    .ifLet(\.$requestSheet, action: \.requestSheet) {
       session.boxed()
     }
     .boxed()

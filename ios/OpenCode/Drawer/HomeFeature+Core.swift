@@ -136,7 +136,9 @@ extension HomeFeature {
          .playgroundReplaceState,
          .pairedComputerOpened,
          .firstComputerPaired,
-         .drawerOpenRequestHandled:
+         .drawerOpenRequestHandled,
+         .answerTapped,
+         .requestSheet:
       return reduceDrawer(into: &state, action: action)
 
     case let .inAppNoticeExpired(id):
