@@ -807,6 +807,11 @@ struct SessionFeature {
     /// Jump to question: show the message holding a waiting request, paging
     /// back to it when it is earlier than the loaded rows.
     case jumpToRequest(OpenCodeToolLink)
+    /// The drawer's request sheet showed this screen's state: it reads the
+    /// family and its requests once (it never sends `.task`).
+    case requestSheetAppeared
+    /// Jump to question in the drawer's request sheet; Home handles it.
+    case requestSheetJumpTapped(requestID: String)
     case sessionInfoTapped
     case reportProblemTapped
     case sendFeedbackTapped

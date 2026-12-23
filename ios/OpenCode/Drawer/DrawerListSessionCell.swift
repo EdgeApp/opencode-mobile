@@ -15,6 +15,9 @@ struct DrawerListRowActions {
   var delete: () -> Void
   var movePinUp: () -> Void
   var movePinDown: () -> Void
+  /// A waiting row's Answer (its dot, or the "Answer" custom action):
+  /// the request sheet, or the open session's dock.
+  var answer: (() -> Void)? = nil
 }
 
 /// A drawer session row, laid out by hand. The project tile, the fading
@@ -59,6 +62,15 @@ final class DrawerListSessionCell: UICollectionViewCell {
   private let landing = UIView()
 
   static let indicatorSize: CGFloat = 18
+  /// The square around the waiting dot that answers, inside the row.
+  static let answerTarget: CGFloat = 44
+
+  /// The row's Answer region in its touch surface, while it waits.
+  private(set) var answerRegion: CGRect?
+  /// The touch surface's coordinator (for tests that drive a tap).
+  var interactionCoordinator: DrawerRowInteraction.Coordinator? { coordinator }
+  /// The view the row's taps land in (`answerRegion`'s coordinates).
+  var touchSurface: UIView { surface }
 
   override init(frame: CGRect) {
     super.init(frame: frame)
@@ -191,7 +203,11 @@ final class DrawerListSessionCell: UICollectionViewCell {
     element.accessibilityLabel = row.session.title
     element.accessibilityValue = row.accessibilityValue
     element.accessibilityTraits = row.selected ? [.button, .selected] : .button
-    var custom = [
+    var custom: [UIAccessibilityCustomAction] = []
+    if let answer = answerAction(row, actions) {
+      custom.append(UIAccessibilityCustomAction(name: "Answer") { _ in answer(); return true })
+    }
+    custom += [
       UIAccessibilityCustomAction(name: row.isPinnedSection ? "Unpin" : "Pin") { _ in actions.togglePin(); return true },
       UIAccessibilityCustomAction(name: "Rename") { _ in actions.rename(); return true },
       UIAccessibilityCustomAction(name: row.unread ? "Mark as Read" : "Mark as Unread") { _ in actions.toggleRead(); return true },
@@ -265,7 +281,10 @@ final class DrawerListSessionCell: UICollectionViewCell {
       windowTarget: row.style.row.opensWindows
         ? SessionWindowTarget(serverID: row.server.persistenceID, sessionID: row.session.id) : nil,
       lifted: actions.lifted,
-      reducedMotion: row.reducedMotion
+      reducedMotion: row.reducedMotion,
+      answer: answerAction(row, actions),
+      answerRegion: answerRegion,
+      answerPressed: { [weak self] down in self?.pressAnswer(down) }
     )
     surface.sessionID = row.session.id
     if let coordinator {
@@ -275,6 +294,31 @@ final class DrawerListSessionCell: UICollectionViewCell {
     let coordinator = DrawerRowInteraction.Coordinator(row: interaction)
     self.coordinator = coordinator
     DrawerRowInteraction.install(on: surface, coordinator: coordinator)
+  }
+
+  /// Answer, while the row waits on you.
+  private func answerAction(_ row: DrawerListRow, _ actions: DrawerListRowActions) -> (() -> Void)? {
+    row.indicator == .attention ? actions.answer : nil
+  }
+
+  /// The dot dims while a finger is down on it, on `Motion.swap`.
+  private func pressAnswer(_ down: Bool) {
+    guard row?.indicator == .attention else { return }
+    Motion.swap.animate(down ? .enter : .exit, reduceMotion: row?.reducedMotion ?? false) {
+      self.dot.alpha = down ? 0.5 : 1
+    }
+  }
+
+  /// The 44 pt square centred on the dot, kept inside the row.
+  private func updateAnswerRegion() {
+    let region: CGRect? = row?.indicator == .attention && actions?.answer != nil
+      ? CGRect(
+        x: dot.frame.midX - Self.answerTarget / 2, y: dot.frame.midY - Self.answerTarget / 2,
+        width: Self.answerTarget, height: Self.answerTarget
+      ).intersection(surface.bounds)
+      : nil
+    answerRegion = region
+    coordinator?.row.answerRegion = region
   }
 
   private func applyIndicator(_ row: DrawerListRow, animated: Bool) {
@@ -432,6 +476,7 @@ final class DrawerListSessionCell: UICollectionViewCell {
     let indicatorX = width - style.trailingInset - indicator
     place(ring, CGRect(x: indicatorX + 2, y: lineMidY - 7, width: 14, height: 14))
     place(dot, CGRect(x: indicatorX, y: lineMidY - indicator / 2, width: indicator, height: indicator))
+    updateAnswerRegion()
 
     // Right-aligned in the gutter the slide opens, `spacing` before the row.
     let timeSize = time.sizeThatFits(CGSize(width: CGFloat.greatestFiniteMagnitude, height: height))
