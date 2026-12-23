@@ -592,8 +592,10 @@ struct RequestDockView: View {
       collapse = target
       // Filed before the reducer hears, so the spring, not its rest, draws it.
       collapseFor = CollapseTarget(id: formID, collapsed: collapsed)
+      // The reducer hears in the same transaction: `fold` draws `collapse`
+      // only once the two agree, so a fold filed outside it lands at rest.
+      store.send(.requestCollapseChanged(requestID: formID, collapsed: collapsed))
     }
-    store.send(.requestCollapseChanged(requestID: formID, collapsed: collapsed))
     UIAccessibility.post(notification: .layoutChanged, argument: nil)
   }
 
