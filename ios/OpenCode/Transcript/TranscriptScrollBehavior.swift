@@ -306,11 +306,11 @@ nonisolated struct TranscriptScrollBehavior: Equatable, Sendable {
   /// list (the keyboard dismissing as a drag begins); without it UIKit
   /// clamps the view down under the finger. A transcript shorter than the
   /// viewport has nothing to hold: its only position is the top.
-  private static func positionFloor(_ viewport: Viewport) -> CGFloat {
+  static func positionFloor(_ viewport: Viewport) -> CGFloat {
     max(0, viewport.offsetY - max(0, viewport.contentHeight - viewport.visibleHeight))
   }
 
-  private static func distanceFromBottom(_ viewport: Viewport) -> CGFloat {
+  static func distanceFromBottom(_ viewport: Viewport) -> CGFloat {
     max(0, viewport.contentHeight + viewport.trailingSpace - viewport.offsetY - viewport.visibleHeight)
   }
 

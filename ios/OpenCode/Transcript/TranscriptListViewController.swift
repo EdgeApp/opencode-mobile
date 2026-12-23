@@ -80,6 +80,11 @@ final class TranscriptListViewController: UIViewController, UICollectionViewDele
     /// What arrived while the reader was away slides up into view, once, as far
     /// as the New divider (`NewMessagesReveal`).
     var revealGlide: JumpGlide?
+    /// Jump to question: the row the slide is headed for instead of the
+    /// New divider (`glide(toEntry:)`).
+    var revealEntry: ItemID?
+    /// A jump whose row hadn't drawn when it came: tried after the next update.
+    var pendingJumpTarget: TranscriptJumpTarget?
     var revealClock: CFTimeInterval = 0
     var revealDeadline: CFTimeInterval = 0
     /// The slide's rows still below the screen: each fades and rises in as it
@@ -226,6 +231,8 @@ final class TranscriptListViewController: UIViewController, UICollectionViewDele
   var collectionView: UICollectionView!
   /// Seeded at creation: the request counter outlives a swapped-in session.
   var lastJumpRequest = 0
+  /// The last Jump to question this list ran (`TranscriptJumpTarget.token`).
+  var lastJumpTargetToken: Int?
   /// The one display link for transcript motion: the follower (every
   /// animated move to the live bottom: jump to latest, a pill growing above
   /// the composer, rows arriving while following; see `springToBottom`) and
@@ -687,6 +694,11 @@ final class TranscriptListViewController: UIViewController, UICollectionViewDele
     if hasLaidOutContent, visit.landsOnNewMessagesAtFirstLayout { landOnNewMessages() }
     // Back on screen, the list lays out before it appears: decide then.
     landOnNewMessagesIfBack()
+    // A jump that came before the list's first layout runs after it, not
+    // inside this pass.
+    if hasLaidOutContent, let target = visit.pendingJumpTarget, jumpPlan(for: target) != nil {
+      DispatchQueue.main.async { [weak self] in self?.retryPendingJump() }
+    }
   }
 
 
@@ -707,7 +719,8 @@ final class TranscriptListViewController: UIViewController, UICollectionViewDele
     top: SessionHeaderStyle.Resolved.TranscriptTop,
     reduceMotion: Bool,
     layoutTuning: TranscriptLayoutTuning = TranscriptLayoutTuning(),
-    jumpRequest: Int
+    jumpRequest: Int,
+    jumpTarget: TranscriptJumpTarget? = nil
   ) {
     if top != self.top {
       self.top = top
@@ -816,6 +829,12 @@ final class TranscriptListViewController: UIViewController, UICollectionViewDele
     if jumpRequest != lastJumpRequest {
       lastJumpRequest = jumpRequest
       jumpToLatest(.jumpToLatestTapped, fromBrowsing: wasBrowsingBeforeApply)
+    }
+    if let jumpTarget, jumpTarget.token != lastJumpTargetToken {
+      lastJumpTargetToken = jumpTarget.token
+      jump(to: jumpTarget)
+    } else if visit.pendingJumpTarget != nil, !sessionChanged {
+      retryPendingJump()
     }
   }
 

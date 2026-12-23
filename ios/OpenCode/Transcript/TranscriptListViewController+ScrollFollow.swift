@@ -387,6 +387,93 @@ extension TranscriptListViewController {
     return true
   }
 
+  /// Jump to question: Jump to latest's glide, toward a row instead of the
+  /// end. The rows it will cross are sized before it starts, so the way is
+  /// measured. Nearby it covers the whole way from rest, the reader kept
+  /// where they are while rows above them size; far away the reader is cut
+  /// to `JumpGlide.lead` screens short of the row, already moving fast. The
+  /// slide (`revealGlide`, aimed at `revealEntry`) re-reads the row's offset
+  /// each frame, so a row sizing itself on the way doesn't throw it off.
+  /// Never UIKit's animated `setContentOffset`. Returns false when there is
+  /// nowhere to glide.
+  func glide(toEntry item: ItemID) -> Bool {
+    let height = collectionView.bounds.height
+    let start = collectionView.contentOffset.y
+    var curve = JumpGlide.Curve.fromRest
+    scrollTrace?.expectOffsetChange("reveal")
+    measuring {
+      guard let first = jumpOffset(for: item) else { return }
+      if abs(first - start) > height * JumpGlide.reach {
+        // The glide comes from below a row above the reader, from above one below.
+        let side: CGFloat = first < start ? 1 : -1
+        let lead = side * height * JumpGlide.lead
+        for _ in 0..<3 {
+          guard let target = jumpOffset(for: item) else { break }
+          sizeRows(between: target, and: target + lead, height: height)
+          let cut = (jumpOffset(for: item) ?? target) + lead
+          setContentOffsetY(cut, animated: false)
+          collectionView.layoutIfNeeded()
+          if let settled = jumpOffset(for: item), abs(settled + lead - collectionView.contentOffset.y) < 0.5 { break }
+        }
+        curve = .fastStart
+      } else {
+        let anchor = readingAnchor()
+        sizeRows(between: first, and: start, height: height)
+        if let anchor, let frame = layoutFrame(for: anchor.item) {
+          setContentOffsetY(frame.minY - anchor.screenY, animated: false)
+        } else {
+          setContentOffsetY(start, animated: false)
+        }
+        collectionView.layoutIfNeeded()
+      }
+    }
+    guard let target = jumpOffset(for: item) else { return false }
+    let remaining = target - collectionView.contentOffset.y
+    guard abs(remaining) > 1 else {
+      if abs(remaining) > displayPixel { moveOffset(to: target) }
+      return false
+    }
+    visit.revealEntry = item
+    visit.revealGlide = JumpGlide(distance: remaining, curve: curve)
+    visit.revealClock = 0
+    visit.revealDeadline = AnimationTimeScale.shared.now() + JumpGlide.duration + JumpGlide.maximumExtension + 0.5
+    startMotionLink()
+    return true
+  }
+
+  /// Lays out the rows between two offsets, a screen at a time.
+  private func sizeRows(between a: CGFloat, and b: CGFloat, height: CGFloat) {
+    let step = max(height, 1) * (b < a ? -1 : 1)
+    var y = a
+    for _ in 0..<64 {
+      setContentOffsetY(y, animated: false)
+      collectionView.layoutIfNeeded()
+      if step > 0 ? y >= b : y <= b { break }
+      y = step > 0 ? min(y + step, b) : max(y + step, b)
+    }
+  }
+
+  /// Rests on `item`'s offset, laid out, until it holds still.
+  func sizeRows(toShow item: ItemID) {
+    for _ in 0..<4 {
+      guard let target = jumpOffset(for: item) else { return }
+      setContentOffsetY(target, animated: false)
+      collectionView.layoutIfNeeded()
+      if let settled = jumpOffset(for: item), abs(settled - target) < 0.5 { return }
+    }
+  }
+
+  /// The topmost row the reader sees, and where on screen its top is.
+  private func readingAnchor() -> (item: ItemID, screenY: CGFloat)? {
+    let top = collectionView.contentOffset.y
+    let visible = collectionView.indexPathsForVisibleItems.compactMap { path in
+      dataSource.itemIdentifier(for: path).flatMap { item in layoutFrame(at: path).map { (item, $0) } }
+    }
+    guard let first = visible.filter({ $0.1.minY >= top }).min(by: { $0.1.minY < $1.1.minY })
+      ?? visible.min(by: { $0.1.minY < $1.1.minY }) else { return nil }
+    return (first.0, first.1.minY - top)
+  }
+
   /// Lays out every row from `y` down to the end, a screen at a time, then
   /// rests on the end they measured.
   private func sizeRows(from y: CGFloat, height: CGFloat) {

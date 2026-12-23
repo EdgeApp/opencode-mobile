@@ -120,6 +120,13 @@ struct SessionFeature {
     var browsingWindowStartID: String?
     var earlierHistory: EarlierHistory = .unknownEdge
     var earlierHistoryError: String?
+    /// Jump to question asked before this visit's first newest-page read
+    /// landed: that read releases it (`resolvePendingJump`).
+    var pendingJump: OpenCodeToolLink?
+    /// Jump to question paging back through earlier history for its message.
+    var requestJump: RequestJumpSearch?
+    /// The row the transcript is asked to show (`SessionScrollEdgeBridge.jumpTarget`).
+    var transcriptJumpTarget: TranscriptJumpTarget?
     /// An automatic page failed because the server was unreachable; page
     /// again quietly once the connection is back instead of showing an error.
     var earlierHistoryRetriesOnReconnect = false
@@ -793,6 +800,9 @@ struct SessionFeature {
     /// A live permission/question/form event; the request list is stale.
     case requestsChanged
     case requestDock(RequestDockFeature.Action)
+    /// Jump to question: show the message holding a waiting request, paging
+    /// back to it when it is earlier than the loaded rows.
+    case jumpToRequest(OpenCodeToolLink)
     case sessionInfoTapped
     case reportProblemTapped
     case sendFeedbackTapped
