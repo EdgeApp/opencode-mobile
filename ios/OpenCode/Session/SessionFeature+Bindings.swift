@@ -210,7 +210,7 @@ extension SessionFeature {
          .pendingRequestsResponse, .requestsConnectionChanged, .pendingInputsResponse,
          .pendingInputsRequested, .inputQueueChanged, .pendingInputSendNowTapped,
          .pendingInputMoveToQueueTapped, .pendingInputCancelTapped, .pendingInputUpdateFailed,
-         .inputEnqueued, .inputCancelled, .requestsChanged, .requestDock, .jumpToRequest, .sessionInfoTapped, .reportProblemTapped, .sendFeedbackTapped, .sessionMenu,
+         .inputEnqueued, .inputCancelled, .requestsChanged, .requestDock, .jumpToRequest, .requestSheetAppeared, .requestSheetJumpTapped, .sessionInfoTapped, .reportProblemTapped, .sendFeedbackTapped, .sessionMenu,
          .sessionSheet, .sessionMediaTapped, .sessionMedia, .delegate:
       passes = true
       return .none

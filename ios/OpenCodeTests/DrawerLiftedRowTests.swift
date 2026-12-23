@@ -118,7 +118,7 @@ struct DrawerLiftedRowTests {
     // LiftTouchObserver fires ended(false) once on touchesEnded + reset(), and ended(true) on mid-touch reset().
     var events: [Bool] = []
     let observer = DrawerRowInteraction.LiftTouchObserver(
-      began: { _, _ in },
+      began: { _, _, _ in },
       ended: { cancelled in events.append(cancelled) }
     )
     observer.touchesBegan([], with: UIEvent())

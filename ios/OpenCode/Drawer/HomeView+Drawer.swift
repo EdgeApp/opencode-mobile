@@ -17,6 +17,10 @@ extension HomeView {
       drawerContent(width: width, insets: insets)
     }
     .frame(width: width)
+    // A waiting row's dot: its request, answered without opening it.
+    .sheet(item: $store.scope(state: \.requestSheet, action: \.requestSheet)) { sheet in
+      RequestSheetView(store: sheet) { store.send(.requestSheet(.dismiss)) }
+    }
   }
 
   private func drawerContent(width: CGFloat, insets: EdgeInsets) -> some View {

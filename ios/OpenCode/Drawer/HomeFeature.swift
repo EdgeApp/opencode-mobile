@@ -356,6 +356,15 @@ struct HomeFeature {
     /// Settings → Experimental → Onboarding Playground, full screen over Settings.
     @Presents var onboardingPlayground: OnboardingPlaygroundFeature.State?
 #endif
+    /// A waiting session's request, answered from its drawer row's dot
+    /// (`answerTapped`) without opening it.
+    @Presents var requestSheet: SessionFeature.State?
+    /// The request sheet's Jump to question: the link waits here until its
+    /// session's screen is on top (`releaseRequestJump`).
+    var pendingRequestJump: PendingRequestJump?
+    /// Answer on the open session's row closed the drawer; once it's shut
+    /// the docked question folded to its bar opens (`sessionDrawerArrived`).
+    var unfoldsDockOnDrawerClose = false
     /// A subagent waiting for its parent to open under it (`sessionTapped`).
     var pendingSubagentPush: OpenCodeSession?
     /// Subagents pushed over `sessionDetail`, bottom first. Each is a screen
@@ -772,6 +781,9 @@ struct HomeFeature {
     /// The view opened the drawer `drawerOpenRequest` asked for.
     case drawerOpenRequestHandled
     case sessionTapped(String)
+    /// The waiting dot on a drawer row: answer its request.
+    case answerTapped(String)
+    case requestSheet(PresentationAction<SessionFeature.Action>)
     case togglePin(String)
     case toggleMute(String)
     /// Clears a legacy `hidden-sessions.json` entry; Hide itself is retired in favour of Archive.
@@ -1000,4 +1012,10 @@ nonisolated extension DependencyValues {
 nonisolated private enum HomeSnapshotDateKey: DependencyKey {
   static let liveValue = DateGenerator { Date() }
   static let testValue = DateGenerator.constant(Date(timeIntervalSince1970: 0))
+}
+
+/// The request sheet's Jump to question, waiting for its session's screen.
+struct PendingRequestJump: Equatable {
+  var sessionID: String
+  var link: OpenCodeToolLink
 }
