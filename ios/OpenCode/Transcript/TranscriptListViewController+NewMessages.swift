@@ -365,7 +365,7 @@ extension TranscriptListViewController {
       maxFrames: 2
     )
     let dt = sample.dt
-    guard var glide = visit.revealGlide, let target = newMessagesTarget() else {
+    guard var glide = visit.revealGlide, let target = revealTarget() else {
       finishReveal()
       return
     }
@@ -384,10 +384,19 @@ extension TranscriptListViewController {
     revealRowsComingIntoView()
   }
 
+  /// Where the slide is headed: a jump's row, or the New divider.
+  private func revealTarget() -> CGFloat? {
+    if let entry = visit.revealEntry { return jumpOffset(for: entry) }
+    return newMessagesTarget()
+  }
+
   /// The slide is over: on the end the reader follows again, and short of it
-  /// they browse from the New divider with Jump to latest showing.
+  /// they browse from the New divider (or a jump's row) with Jump to latest
+  /// showing.
   func finishReveal() {
     let revealedToEnd = visit.revealsToEnd
+    let jumpedTo = visit.revealEntry
+    defer { if let jumpedTo, let cell = visibleCell(for: jumpedTo) { TranscriptJumpTint.pulse(in: cell) } }
     stopReveal()
     if revealedToEnd {
       visit.prependLayoutAnchor = nil
@@ -411,6 +420,7 @@ extension TranscriptListViewController {
   /// The reader's hand (or Jump to latest) takes over from the slide.
   func stopReveal() {
     visit.revealGlide = nil
+    visit.revealEntry = nil
     visit.revealClock = 0
     visit.revealArrivals = []
     visit.revealsToEnd = false

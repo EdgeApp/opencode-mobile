@@ -641,7 +641,7 @@ struct SessionTranscriptView: View {
   }
 }
 
-/// Observes `scrollEdgeBridge.composerHeight` and `scrollEdgeBridge.jumpRequest`
+/// Observes `scrollEdgeBridge.composerHeight`, `jumpRequest` and `jumpTarget`
 /// so geometry/jump updates never re-evaluate `SessionView` or `SessionTranscriptView`.
 private struct TranscriptListHost: View {
   let configuration: TranscriptListViewController.Configuration
@@ -656,6 +656,7 @@ private struct TranscriptListHost: View {
     TranscriptListView(
       configuration: configuration,
       jumpRequest: scrollEdgeBridge.jumpRequest,
+      jumpTarget: scrollEdgeBridge.jumpTarget,
       composerHeight: scrollEdgeBridge.composerHeight,
       scrollEdgeBridge: scrollEdgeBridge,
       top: top,

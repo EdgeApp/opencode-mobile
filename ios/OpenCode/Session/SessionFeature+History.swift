@@ -55,12 +55,58 @@ extension SessionFeature {
       state.visibleLimit += 40
       state.pinBrowsingWindowIfNeeded()
       // Paging back in is browsing: the window mustn't settle under it.
-      return .merge(.cancel(id: CancelID.windowReset), loadEarlierHistory(&state))
+      let load = loadEarlierHistory(&state)
+      // Jump to question looks again once the page is in: now, when the
+      // rows were already loaded and only the window widened.
+      return .merge(.cancel(id: CancelID.windowReset), load, continueRequestJump(&state))
 
     case .fillEarlierHistory:
       return loadEarlierHistory(&state)
 
     case let .earlierHistoryResponse(sessionID, generation, cursor, result):
+      let effect = acceptEarlierHistory(&state, sessionID: sessionID, generation: generation, cursor: cursor, result: result)
+      return .merge(effect, continueRequestJump(&state))
+
+    case let .transcriptResponse(sessionID, .success(items), pageCursor):
+      guard state.session?.id == sessionID else { return .none }
+      let completedInitialRequest = state.initialTranscriptRequestIsExternal
+      if completedInitialRequest { state.initialTranscriptIsFresh = true }
+      acceptWindow(items, pageCursor: pageCursor, into: &state)
+      state.updateNewMessagesMark(settles: state.isVisible)
+      return .merge(
+        sessionLinksIn(items),
+        .send(.acceptedTranscriptUpdated(sessionID: sessionID, items: state.cacheableItems)),
+        // An empty transcript never renders a content frame of its own.
+        completedInitialRequest && state.items.isEmpty ? .send(.firstContentFrameRendered) : .none,
+        state.initialTranscriptIsFresh ? resolvePendingJump(&state) : .none
+      )
+
+    case let .transcriptResponse(sessionID, .failure(error), _):
+      guard state.session?.id == sessionID else { return .none }
+      state.initialTranscriptRequestIsExternal = false
+      state.isLoading = false
+      if state.cacheableItems.isEmpty, !state.initialTranscriptIsFresh {
+        state.loadError = error.message
+      }
+      return .merge(
+        state.items.isEmpty ? .send(.firstContentFrameRendered) : .none,
+        resolvePendingJump(&state, paging: false)
+      )
+
+    default:
+      // Every other action matched a case earlier in the chain.
+      return .none
+    }
+  }
+
+  /// An older page came in: merged into the rows, or its failure noted.
+  private func acceptEarlierHistory(
+    _ state: inout State,
+    sessionID: String,
+    generation: Int,
+    cursor: String?,
+    result: Result<OpenCodeTranscriptPage, OpenCodeClientError>
+  ) -> Effect<Action> {
       guard state.session?.id == sessionID, state.earlierHistoryGeneration == generation,
             case let .loading(requestCursor, reachedLoadedItems) = state.earlierHistory,
             requestCursor == cursor else { return .none }
@@ -137,33 +183,6 @@ extension SessionFeature {
           ? .send(.fillEarlierHistory)
           : .none
       )
-
-    case let .transcriptResponse(sessionID, .success(items), pageCursor):
-      guard state.session?.id == sessionID else { return .none }
-      let completedInitialRequest = state.initialTranscriptRequestIsExternal
-      if completedInitialRequest { state.initialTranscriptIsFresh = true }
-      acceptWindow(items, pageCursor: pageCursor, into: &state)
-      state.updateNewMessagesMark(settles: state.isVisible)
-      return .merge(
-        sessionLinksIn(items),
-        .send(.acceptedTranscriptUpdated(sessionID: sessionID, items: state.cacheableItems)),
-        // An empty transcript never renders a content frame of its own.
-        completedInitialRequest && state.items.isEmpty ? .send(.firstContentFrameRendered) : .none
-      )
-
-    case let .transcriptResponse(sessionID, .failure(error), _):
-      guard state.session?.id == sessionID else { return .none }
-      state.initialTranscriptRequestIsExternal = false
-      state.isLoading = false
-      if state.cacheableItems.isEmpty, !state.initialTranscriptIsFresh {
-        state.loadError = error.message
-      }
-      return state.items.isEmpty ? .send(.firstContentFrameRendered) : .none
-
-    default:
-      // Every other action matched a case earlier in the chain.
-      return .none
-    }
   }
 
   nonisolated static func earlierHistoryUserMessage(for error: OpenCodeClientError) -> String {
