@@ -236,6 +236,20 @@ extension HomeFeature {
         guard state.topDetail?.session?.id != session.id else { return .none }
         state.pushSubagent(session)
         return cancelBackgroundTranscriptReads(&state, including: [session.id])
+      case let .jumpToSubagentRequest(session, link):
+        // A Catch Up card swaps its family in place, then jumps there.
+        if state.catchUp != nil {
+          return .concatenate(
+            .send(.sessionDetail(.presented(.familyPicked(session.id)))),
+            .send(.sessionDetail(.presented(.jumpToRequest(link))))
+          )
+        }
+        var reads: Effect<Action> = .none
+        if state.topDetail?.session?.id != session.id {
+          state.pushSubagent(session)
+          reads = cancelBackgroundTranscriptReads(&state, including: [session.id])
+        }
+        return .merge(reads, forwardToSession(state, sessionID: session.id, .jumpToRequest(link)))
       case let .resolveSessionLinks(ids):
         return resolveSessionLinks(ids, into: &state)
       case let .openSessionLink(id):

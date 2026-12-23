@@ -61,6 +61,11 @@ extension SessionView {
     .onChange(of: store.session?.id) { _, _ in
       markVisibleSession(scenePhase == .active)
     }
+    // Jump to question reaches the transcript through the bridge, so the
+    // jump never re-evaluates the transcript's entries.
+    .onChange(of: store.transcriptJumpTarget) { _, target in
+      scrollEdgeBridge.jumpTarget = target
+    }
     .onChange(of: store.taskIdentity) { _, _ in
       cancelImageImport()
       scrollEdgeBridge.resetShowsJumpButton()

@@ -274,6 +274,10 @@ extension SessionFeature {
       state.earlierHistoryInsertionID = nil
       state.earlierHistoryError = nil
       state.earlierHistoryRetriesOnReconnect = false
+      // A Jump to question was for the session it was asked in.
+      state.pendingJump = nil
+      state.requestJump = nil
+      state.transcriptJumpTarget = nil
       state.historyGeneration += 1
       state.earlierHistoryGeneration += 1
       state.refreshFailed = false

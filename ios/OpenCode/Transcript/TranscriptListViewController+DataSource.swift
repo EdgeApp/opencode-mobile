@@ -370,6 +370,7 @@ extension TranscriptListViewController {
     cell.layoutProbe.sessionID = configuration.sessionID
     cell.layoutProbe.rowKind = "status"
     cell.backgroundConfiguration = UIBackgroundConfiguration.clear()
+    TranscriptJumpTint.remove(from: cell)
     // A send flight hides its bubble's content; a reused cell shows its own.
     cell.contentView.alpha = 1
     // Nor does it keep another row's morph: a morph running on this cell
