@@ -407,7 +407,8 @@ extension SessionFeature {
           settleCue,
           followup,
           !state.hasRenderedFirstContentFrame && state.items.isEmpty && !state.initialTranscriptRequestIsExternal
-            ? .send(.firstContentFrameRendered) : .none
+            ? .send(.firstContentFrameRendered) : .none,
+          resolvePendingJump(&state, paging: false)
         )
       case let .success(refresh):
         if !state.isExternallyActive {
@@ -427,9 +428,13 @@ extension SessionFeature {
         let watchedMessage: MessageRows? = if case let .message(messageID) = refresh.scope,
           state.watchesTranscript, state.newMessagesBaseline != nil { MessageRows(messageID) } else { nil }
         let messageRowsBefore = watchedMessage.map { rows in Set(state.items.lazy.filter(rows.contains).map(\.id)) } ?? []
+        // The visit's first newest-page read releases a held Jump to
+        // question; a message read (a settlement) does not.
+        var releasesJump = false
         switch refresh.scope {
         case .page:
           applyAuthoritative(refresh.items, pageCursor: refresh.pageCursor, to: &state, preserveProjection: preserveProjection)
+          releasesJump = state.initialTranscriptIsFresh
         case let .message(messageID):
           applyAuthoritativeMessage(refresh.items, messageID: messageID, to: &state, preserveProjection: preserveProjection)
         }
@@ -498,7 +503,8 @@ extension SessionFeature {
           .send(.acceptedTranscriptUpdated(sessionID: sessionID, items: state.cacheableItems)),
           acknowledgeViewed(refresh.observed, in: &state),
           followup,
-          !state.hasRenderedFirstContentFrame && state.items.isEmpty ? .send(.firstContentFrameRendered) : .none
+          !state.hasRenderedFirstContentFrame && state.items.isEmpty ? .send(.firstContentFrameRendered) : .none,
+          releasesJump ? resolvePendingJump(&state) : .none
         )
       }
 

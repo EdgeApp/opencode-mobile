@@ -35,6 +35,35 @@ struct RequestAnswerTests {
     return state
   }
 
+  @Test func jumpOnALinkedQuestionAsksForItsMessage() async {
+    let linked = try! JSONDecoder().decode(OpenCodeFormRequest.self, from: Data(#"{"id":"frm_linked","sessionID":"ses_answer","title":"Questions","metadata":{"kind":"question","tool":{"messageID":"msg_ask","id":"call_ask"}},"fields":[{"key":"q0","type":"string","title":"Which?"}]}"#.utf8))
+    let link = OpenCodeToolLink(messageID: "msg_ask", callID: "call_ask")
+    var initial = state(forms: [linked])
+    initial.initialTranscriptIsFresh = true
+    let store = TestStore(initialState: initial) { SessionFeature() }
+    store.exhaustivity = .off(showSkippedAssertions: false)
+    #expect(store.state.requestDock.canJump)
+    #expect(store.state.requestDock.jumpLink(for: "frm_linked") == link)
+    await store.send(.requestDock(.jumpTapped("frm_linked")))
+    await store.receive(.jumpToRequest(link))
+  }
+
+  @Test func withNoLinkTheDockOffersNoJump() async {
+    let store = TestStore(initialState: state(forms: [slack])) { SessionFeature() }
+    #expect(!store.state.requestDock.canJump)
+    #expect(store.state.requestDock.jumpLink(for: slack.id) == nil)
+    await store.send(.requestDock(.jumpTapped(slack.id)))
+  }
+
+  @Test func anApprovalsSourceIsItsJump() {
+    var sourced = shell
+    sourced.source = .init(messageID: "msg_run", id: "call_run")
+    let docked = state(permissions: [sourced])
+    #expect(docked.requestDock.canJump)
+    #expect(docked.requestDock.jumpLink(for: sourced.id) == OpenCodeToolLink(messageID: "msg_run", callID: "call_run"))
+    #expect(!state(permissions: [shell]).requestDock.canJump)
+  }
+
   @Test func aRequestTakesTheComposerAndGivesItBackAsItWas() async {
     let store = TestStore(initialState: state(draft: "Half a message", answering: false)) { SessionFeature() } withDependencies: {
       $0.openCodeClient.replyForm = { _, _, _, _ in }

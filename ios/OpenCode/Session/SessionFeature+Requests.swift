@@ -10,7 +10,105 @@ nonisolated protocol PendingRequest: Equatable {
 extension OpenCodePermissionRequest: PendingRequest {}
 extension OpenCodeFormRequest: PendingRequest {}
 
+/// Jump to question looking back through earlier history for its message.
+nonisolated struct RequestJumpSearch: Equatable, Sendable {
+  var link: OpenCodeToolLink
+  /// Pages asked for so far.
+  var pages = 0
+}
+
+extension SessionFeature.State {
+  /// Asks the transcript to show `itemID` (or `messageID`'s rows).
+  mutating func requestTranscriptJump(itemID: String, messageID: String) {
+    transcriptJumpTarget = TranscriptJumpTarget(
+      token: (transcriptJumpTarget?.token ?? 0) &+ 1, sessionID: session?.id, itemID: itemID, messageID: messageID
+    )
+  }
+}
+
 extension SessionFeature {
+
+  /// Jump to question pages back at most this many times for its message.
+  static let requestJumpPageLimit = 10
+  static let requestJumpNotFound = "Couldn’t find the question’s message"
+
+  /// The visit's first newest-page read landed (or failed): a jump held for
+  /// it runs now. A failed read lands it only when the rows already loaded
+  /// show its message; otherwise it waits for the next read that lands,
+  /// and only the load error shows (nothing was searched yet).
+  func resolvePendingJump(_ state: inout State, paging: Bool = true) -> Effect<Action> {
+    guard let link = state.pendingJump else { return .none }
+    if !paging, !state.visibleItems.contains(where: MessageRows(link.messageID).contains) { return .none }
+    state.pendingJump = nil
+    return runRequestJump(&state, RequestJumpSearch(link: link), paging: paging)
+  }
+
+  /// A page Jump to question asked for came in (or only widened the window).
+  func continueRequestJump(_ state: inout State) -> Effect<Action> {
+    guard let search = state.requestJump, !state.isLoadingEarlier else { return .none }
+    return runRequestJump(&state, search)
+  }
+
+  /// The row a jump to `link` lands on: its message's own, or, when the
+  /// message's only row is the waiting question (a step that opens with it,
+  /// which the transcript leaves to the dock), the row just before it (the
+  /// prompt or the previous step), else the one just after. The list
+  /// resolves the same item (`TranscriptListViewController.jumpEntryID`).
+  nonisolated static func jumpLanding(for link: OpenCodeToolLink, in visible: [OpenCodeTranscriptItem]) -> (itemID: String, messageID: String) {
+    let rows = MessageRows(link.messageID)
+    guard let first = visible.firstIndex(where: rows.contains),
+          let last = visible.lastIndex(where: rows.contains),
+          !visible[first...last].contains(where: { rows.contains($0) && !TranscriptEntry.isDockOwned($0) }) else {
+      return (link.itemID, link.messageID)
+    }
+    let shown = { (item: OpenCodeTranscriptItem) in !TranscriptEntry.isDockOwned(item) }
+    guard let landing = visible[..<first].last(where: shown) ?? visible[(last + 1)...].first(where: shown) else {
+      return (link.itemID, link.messageID)
+    }
+    return (landing.id, messageID(for: landing))
+  }
+
+  /// Lands on the message when the window shows it; otherwise pages back
+  /// with Show Earlier until it does, `requestJumpPageLimit` times at most,
+  /// then lands on the earliest row with the error line. With nothing
+  /// earlier and no match it lands on the newest row. A page that never
+  /// reached the server holds the search for the reconnect's retry.
+  func runRequestJump(_ state: inout State, _ search: RequestJumpSearch, paging: Bool = true) -> Effect<Action> {
+    let rows = MessageRows(search.link.messageID)
+    let visible = state.visibleItems
+    if visible.contains(where: rows.contains) {
+      state.requestJump = nil
+      let landing = Self.jumpLanding(for: search.link, in: visible)
+      state.requestTranscriptJump(itemID: landing.itemID, messageID: landing.messageID)
+      return .none
+    }
+    if paging, state.earlierHistoryRetriesOnReconnect {
+      // Offline: not "not found". The reconnect pages again, and that page
+      // carries the search on (`continueRequestJump`).
+      state.requestJump = search
+      return .none
+    }
+    let canPage = paging && state.hasEarlierItems && state.earlierHistoryError == nil && state.session != nil
+    if canPage, search.pages < Self.requestJumpPageLimit {
+      var next = search
+      next.pages += 1
+      state.requestJump = next
+      return .send(.showEarlierTapped)
+    }
+    state.requestJump = nil
+    if canPage || state.earlierHistoryError != nil {
+      // Not found where it could still be: the earliest row, and the error line.
+      if let first = visible.first {
+        state.requestTranscriptJump(itemID: first.id, messageID: Self.messageID(for: first))
+      }
+      // A load error already says why; otherwise the notice says the
+      // message wasn't found, apart from the load error that stops paging.
+      if state.earlierHistoryError == nil { state.requestJumpNotice = Self.requestJumpNotFound }
+    } else if let last = visible.last {
+      state.requestTranscriptJump(itemID: last.id, messageID: Self.messageID(for: last))
+    }
+    return .none
+  }
 
   /// Pending requests.
   func reduceRequests(_ state: inout State, _ action: Action, _ passes: inout Bool) -> Effect<Action> {
@@ -139,6 +237,39 @@ extension SessionFeature {
       state.selectedRequestID = id
       state.activePicker = .requests
       return .none
+
+    case let .requestDock(.jumpTapped(id)):
+      guard let link = state.routedJumpLink(for: id) else { return .none }
+      // A subagent's request, docked in its family: it was asked in that
+      // subagent's transcript, so Home opens it there with the jump, through
+      // the parents between it and the root.
+      let owner = state.permissionRequests.first(where: { $0.id == id })?.sessionID
+        ?? state.formRequests.first(where: { $0.id == id })?.sessionID
+      if let owner, owner != "global", owner != state.session?.id {
+        guard let line = state.familyLine(to: owner) else { return .none }
+        state.activePicker = nil
+        return .send(.delegate(.jumpToSubagentRequest(line, link)))
+      }
+      return .send(.jumpToRequest(link))
+
+    case let .jumpToRequest(link):
+      state.requestJumpNotice = nil
+      // A screen just built for the jump holds cached rows or none: its
+      // first newest-page read lands it, without paging the cache. Once
+      // that read has failed (offline, the rows last known) and no other
+      // is on its way, nothing else releases the link: rows already shown
+      // that hold the message land it at once.
+      guard state.initialTranscriptIsFresh else {
+        if state.refreshFailed, state.refresh == nil,
+           state.visibleItems.contains(where: MessageRows(link.messageID).contains) {
+          state.pendingJump = nil
+          return runRequestJump(&state, RequestJumpSearch(link: link), paging: false)
+        }
+        state.pendingJump = link
+        return .none
+      }
+      state.pendingJump = nil
+      return runRequestJump(&state, RequestJumpSearch(link: link))
 
     case .requestDock(.refreshTapped):
       state.requestLoadAttempt = .manual

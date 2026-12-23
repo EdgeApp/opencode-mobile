@@ -182,6 +182,13 @@ nonisolated enum TranscriptEntry: Identifiable, Equatable, Sendable {
     return ids
   }
 
+  /// A question still waiting (or still streaming in): the dock's, with no
+  /// row of its own until it is answered.
+  static func isDockOwned(_ item: OpenCodeTranscriptItem) -> Bool {
+    guard case let .tool(_, call) = item, call.name == "question" else { return false }
+    return call.status == .running || call.status == .streaming
+  }
+
   /// Groups raw transcript items into the entries rendered by the list.
   /// Each finished reply ends with a `replyEnd`; the last one only once the
   /// session stops running. Model switches take their names from `models`
@@ -241,7 +248,7 @@ nonisolated enum TranscriptEntry: Identifiable, Equatable, Sendable {
         && (call.questions != nil || call.status == .running || call.status == .streaming):
         // A pending question is the dock's, even before its input has
         // streamed in; it joins the transcript answered.
-        if call.status == .running || call.status == .streaming { continue }
+        if isDockOwned(item) { continue }
         flush()
         entries.append(.single(item))
       case .tool, .notice:

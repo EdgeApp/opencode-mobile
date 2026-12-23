@@ -255,7 +255,8 @@ struct RequestDockView: View {
     spoken: String,
     closes: Bool,
     progress: (page: Int, count: Int)? = nil,
-    onBack: (() -> Void)? = nil
+    onBack: (() -> Void)? = nil,
+    jumpsFrom requestID: String? = nil
   ) -> some View {
     // Top-aligned, each item centred in its own 44 pt, so × stays on the
     // corner arc however tall larger text makes the row.
@@ -292,11 +293,33 @@ struct RequestDockView: View {
         .foregroundStyle(.secondary)
         .frame(minHeight: 44)
       }
+      if let requestID, store.state.routedJumpLink(for: requestID) != nil {
+        jumpButton(requestID)
+          .transition(.scale(scale: MotionReduce.scale(Motion.swapScale.value, reduceMotion: reducedMotion)).combined(with: .opacity))
+      }
       if store.reviewRequestIDs.count > 1 { queueMenu }
       if closes { closeButton }
     }
     .frame(minHeight: 44)
     .padding(.top, Self.headerTop)
+    // A link that arrives after the request does swaps the button in.
+    .animation(Motion.swap.animation(reduceMotion: reducedMotion), value: requestID.flatMap { store.state.routedJumpLink(for: $0) })
+  }
+
+  /// Jump to question: the chat goes to the message that asked, so its
+  /// lead-in can be read. Styled as Back is, a plain glyph in 44 pt.
+  private func jumpButton(_ requestID: String) -> some View {
+    let isQuestion = store.formRequests.first(where: { $0.id == requestID })?.isQuestion == true
+    return Button { store.send(.requestDock(.jumpTapped(requestID))) } label: {
+      Image(systemName: "arrow.up.to.line")
+        .font(.body.weight(.medium))
+        .foregroundStyle(.primary)
+        .frame(width: 44, height: 44)
+        .contentShape(.rect)
+    }
+    .buttonStyle(.plain)
+    .accessibilityLabel(isQuestion ? "Jump to question" : "Jump to request")
+    .accessibilityIdentifier("request-jump")
   }
 
   private var closeButton: some View {
@@ -410,7 +433,8 @@ struct RequestDockView: View {
         header(
           Text(caption), spoken: caption, closes: true,
           progress: (page, pageCount),
-          onBack: page > 0 ? { changePage(form.id, to: page - 1) } : nil
+          onBack: page > 0 ? { changePage(form.id, to: page - 1) } : nil,
+          jumpsFrom: form.id
         )
         // Each page measures afresh and slides in from the side it comes from.
         Group {
@@ -625,7 +649,7 @@ struct RequestDockView: View {
   private func sheetPanel(_ form: OpenCodeFormRequest) -> some View {
     let caption = captionText("", sessionID: form.sessionID, mcpServer: form.mcpServer)
     return VStack(alignment: .leading, spacing: 0) {
-      header(Text(caption.isEmpty ? "Form" : caption), spoken: caption.isEmpty ? form.title : caption, closes: true)
+      header(Text(caption.isEmpty ? "Form" : caption), spoken: caption.isEmpty ? form.title : caption, closes: true, jumpsFrom: form.id)
       Text(form.title)
         .font(.body)
         .fixedSize(horizontal: false, vertical: true)
@@ -657,7 +681,7 @@ struct RequestDockView: View {
     let settled = store.requestDock.requestFailures[permission.id]?.isSettled == true
     return RequestPanelFallback {
       VStack(alignment: .leading, spacing: 0) {
-        header(caption, spoken: spoken, closes: settled)
+        header(caption, spoken: spoken, closes: settled, jumpsFrom: permission.id)
         summaryRow(permission, command: command, expanded: expanded)
         if expanded {
           FadingScroll(

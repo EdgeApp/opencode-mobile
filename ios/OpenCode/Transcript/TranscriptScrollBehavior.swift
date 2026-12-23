@@ -310,7 +310,7 @@ nonisolated struct TranscriptScrollBehavior: Equatable, Sendable {
     max(0, viewport.offsetY - max(0, viewport.contentHeight - viewport.visibleHeight))
   }
 
-  private static func distanceFromBottom(_ viewport: Viewport) -> CGFloat {
+  static func distanceFromBottom(_ viewport: Viewport) -> CGFloat {
     max(0, viewport.contentHeight + viewport.trailingSpace - viewport.offsetY - viewport.visibleHeight)
   }
 

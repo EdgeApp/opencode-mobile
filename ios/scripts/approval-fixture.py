@@ -51,7 +51,7 @@ LONG_SCOPE = [
     f"{DIRECTORY}/scripts/*",
     f"{DIRECTORY}/TestPlans/*",
 ]
-DOCK_MODES = ("dinner", "dinner-multi", "dinner-text", "dinner-three", "dinner-long", "lab-shell", "lab-edit")
+DOCK_MODES = ("dinner", "dinner-multi", "dinner-text", "dinner-three", "dinner-long", "lab-shell", "lab-edit", "jump")
 MODES = (
     "normal", "question", "permission", "permission-no-save", "permission-empty", "permission-long-scope",
     "submit-failure", "expired", "initial-fetch-failure", "empty-options",
@@ -74,6 +74,31 @@ LONG = {"header": "Sync engine plan", "multiple": False, "custom": True,
         "options": [{"label": "Last writer wins", "description": "Simplest; matches today"},
                     {"label": "Per-field merge", "description": "A version column per field"},
                     {"label": "Full CRDT", "description": "Never loses an edit; larger notes"}]}
+# Jump to question: the asking message leads in with more than a screen of
+# text, after earlier turns, so its start is off screen above the dock.
+JUMP = {"header": "Release notes", "multiple": False, "custom": True,
+        "question": "Which build should the release notes cover?",
+        "options": [{"label": "This week’s build", "description": "Everything merged since Monday"},
+                    {"label": "The next release", "description": "Wait for Friday’s cut"}]}
+JUMP_LEAD_IN = "\n\n".join([
+    "I read the merged changes since the last release to draft the notes.",
+    "Sync now pushes edits as they happen instead of polling every minute, so two devices agree within a second or two. "
+    "The poller stays behind a flag for a week in case the push channel drops on some networks.",
+    "Search gained filters for date and author, and results now page as you scroll rather than loading all at once. "
+    "Long result lists no longer stall the first time they open.",
+    "Attachments over 25 MB upload in parts and resume after a dropped connection. "
+    "A failed part retries three times before the upload asks you what to do.",
+    "Settings moved the notification options into one place, with a preview of each kind of alert.",
+    "Two fixes are worth a line each: the badge count no longer sticks after reading on another device, "
+    "and the share sheet keeps the note’s title.",
+    "Friday’s cut also carries the new onboarding, which changes the first screens people see.",
+])
+JUMP_TURNS = [
+    ("What changed in sync this week?", "Sync moved from polling to push. Edits reach other devices within a second or two."),
+    ("Did the search work land?", "Yes: filters for date and author, and paged results."),
+    ("Any risk in the attachment change?", "Large uploads now go in parts. A dropped connection resumes instead of starting over."),
+    ("Is the badge bug fixed?", "Fixed. The count clears when a note is read on another device."),
+]
 ETA = {"header": "ETA", "question": "What ETA should I give? Maps says 7:40 with traffic.", "options": [], "custom": True}
 LAB_COMMAND = "rm -rf .lab-output"
 EDIT_FILE = "OpenCode/Transcript/TranscriptEntryView.swift"
@@ -103,7 +128,7 @@ def session(identifier):
 
 
 def questions(mode):
-    dock = {"dinner": [SLACK], "dinner-multi": [MENU], "dinner-text": [ETA], "dinner-three": [SLACK, MENU, ETA], "dinner-long": [LONG]}
+    dock = {"dinner": [SLACK], "dinner-multi": [MENU], "dinner-text": [ETA], "dinner-three": [SLACK, MENU, ETA], "dinner-long": [LONG], "jump": [JUMP]}
     if mode in dock:
         return copy.deepcopy(dock[mode])
     if mode in ("lab-shell", "lab-edit"):
@@ -282,6 +307,14 @@ class Fixture:
 
     def dock_messages(self):
         """Newest first, like the server: the asking tool, then the turn."""
+        if self.mode == "jump":
+            asking = self.question_message()
+            asking["content"].insert(0, {"type": "text", "text": JUMP_LEAD_IN})
+            earlier = []
+            for index, (user, reply) in enumerate(JUMP_TURNS):
+                earlier = [{"id": f"msg_jump_assistant_{index}", "type": "assistant", "content": [{"type": "text", "text": reply}]},
+                           {"id": f"msg_jump_user_{index}", "type": "user", "text": user}] + earlier
+            return [asking, {"id": "msg_root_user", "type": "user", "text": "Draft the release notes for this week."}] + earlier
         if self.mode in ("lab-shell", "lab-edit"):
             user = "Clear the old lab output and rerun the screenshots." if self.mode == "lab-shell" else "Drop Show Raw Input from the question card."
             text = "The old captures would mix with the new run, so I’ll clear them first." if self.mode == "lab-shell" else "It’s the card’s only use of the disclosure state, so that goes too."
@@ -553,6 +586,17 @@ class FixtureContractTests(unittest.TestCase):
         self.request("/fixture/reset", {"mode": "lab-edit"}, True)
         permission = self.request("/api/permission/request?location%5Bdirectory%5D=" + DIRECTORY)[1]["data"][0]
         self.assertIn("-      Button(expanded", permission["metadata"]["files"][0]["patch"])
+
+    def test_jump_mode_links_the_question_to_its_lead_in(self):
+        self.request("/fixture/reset", {"mode": "jump"}, True)
+        form = self.request("/api/form?location%5Bdirectory%5D=" + DIRECTORY)[1]["data"][0]
+        self.assertEqual(form["sessionID"], ROOT)
+        self.assertEqual(form["metadata"]["tool"], {"messageID": "msg_approval_question", "id": "call_approval_question"})
+        messages = self.request(f"/api/session/{ROOT}/message")[1]["data"]
+        self.assertEqual(messages[0]["id"], "msg_approval_question")
+        self.assertEqual([part["type"] for part in messages[0]["content"]], ["text", "tool"])
+        self.assertEqual(messages[0]["content"][1]["id"], "call_approval_question")
+        self.assertEqual(len(messages), 2 + 2 * len(JUMP_TURNS))
 
     def test_modern_payload_is_singular_answer(self):
         path = f"/api/session/{CHILD}/form/{FORM}/reply"

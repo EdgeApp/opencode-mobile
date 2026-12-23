@@ -1,10 +1,35 @@
 import Foundation
 
+/// The assistant message and tool call that hold a waiting request: where
+/// the chat jumps to show what led up to it.
+nonisolated struct OpenCodeToolLink: Equatable, Hashable, Sendable {
+  var messageID: String
+  var callID: String
+
+  /// The transcript row of the call (`OpenCodeClient+Transcript`'s tool row ID).
+  var itemID: String { "\(messageID)-tool-\(callID)" }
+
+  /// From a form's `metadata.tool`: `{ messageID, id }`, or `callID` for `id`.
+  init?(metadata value: OpenCodeJSONValue?) {
+    guard let object = value?.object,
+          let messageID = object["messageID"]?.string?.nonEmpty,
+          let callID = (object["id"] ?? object["callID"])?.string?.nonEmpty else { return nil }
+    self.init(messageID: messageID, callID: callID)
+  }
+
+  init(messageID: String, callID: String) {
+    self.messageID = messageID
+    self.callID = callID
+  }
+}
+
 nonisolated struct OpenCodePermissionRequest: Equatable, Identifiable, Decodable, Sendable {
   /// The tool call that asked, when a tool did.
   struct Source: Equatable, Decodable, Sendable {
     var messageID: String
     var id: String
+
+    var link: OpenCodeToolLink { OpenCodeToolLink(messageID: messageID, callID: id) }
   }
 
   var id: String
