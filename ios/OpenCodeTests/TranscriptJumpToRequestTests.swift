@@ -180,6 +180,34 @@ struct TranscriptJumpToRequestTests {
     #expect(!h.controller.isRevealingForTesting)
   }
 
+  /// A row many screens up: the reader is cut to a lead short of it, then
+  /// glides the rest, landing exactly on it.
+  @Test func aFarRowIsCutToThenGlidedTo() async throws {
+    var rows: [OpenCodeTranscriptItem] = [.userText(id: "msg_u", text: "Run the checks"), tool("msg_run", "call_1"), tool("msg_run", "call_2", name: "shell")]
+    for index in 0..<40 {
+      rows.append(.userText(id: "msg_later_u\(index)", text: "Later \(index)"))
+      rows.append(text("msg_later_r\(index)", "Later answer \(index), long enough to take a couple of lines on a phone."))
+    }
+    let h = try harness(rows, reduceMotion: false)
+    defer { h.window.isHidden = true }
+    let start = h.list.contentOffset.y
+    h.controller.update(
+      configuration: h.configuration, composerHeight: 80, top: .init(), reduceMotion: false, jumpRequest: 0,
+      jumpTarget: target("msg_run", "call_2")
+    )
+    #expect(h.controller.isRevealingForTesting)
+    let cut = h.list.contentOffset.y
+    #expect(cut < start - h.list.bounds.height, "Cut well up from the end")
+    let deadline = CACurrentMediaTime() + 2
+    while CACurrentMediaTime() < deadline, h.controller.isRevealingForTesting {
+      try await Task.sleep(for: .milliseconds(8))
+    }
+    let id = try #require(TranscriptListViewController.jumpEntryID(for: target("msg_run", "call_2"), in: h.configuration.entries))
+    let landed = try #require(h.controller.jumpOffset(for: .message(h.controller.visit.entryStableIDs[id] ?? id)))
+    #expect(abs(h.list.contentOffset.y - landed) < 1)
+    #expect(landed < cut)
+  }
+
   @Test func theTintFadesInThenOutAndIsRemoved() async throws {
     let cell = UICollectionViewCell(frame: CGRect(x: 0, y: 0, width: 300, height: 80))
     TranscriptJumpTint.pulse(in: cell)

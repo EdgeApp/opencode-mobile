@@ -9,12 +9,6 @@ extension TranscriptListViewController {
   enum JumpPlan: Equatable {
     case glide(ItemID)
     case crossFade(ItemID)
-
-    var item: ItemID {
-      switch self {
-      case let .glide(item), let .crossFade(item): item
-      }
-    }
   }
 
   /// The entry holding the target: the tool call's own row, the "Used N"
