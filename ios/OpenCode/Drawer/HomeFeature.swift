@@ -362,6 +362,9 @@ struct HomeFeature {
     /// The request sheet's Jump to question: the link waits here until its
     /// session's screen is on top (`releaseRequestJump`).
     var pendingRequestJump: PendingRequestJump?
+    /// The request sheet has shown a request: once none is left it goes,
+    /// however the last one cleared.
+    var requestSheetShowedRequest = false
     /// Answer on the open session's row closed the drawer; once it's shut
     /// the docked question folded to its bar opens (`sessionDrawerArrived`).
     var unfoldsDockOnDrawerClose = false

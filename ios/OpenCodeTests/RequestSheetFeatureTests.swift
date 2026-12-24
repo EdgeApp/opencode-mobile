@@ -189,6 +189,23 @@ struct RequestSheetFeatureTests {
     await store.skipInFlightEffects(strict: false)
   }
 
+  @Test func denyingASettledApprovalClearsItAndDismissesTheSheet() async {
+    var state = home(permissions: [approval()])
+    state.requestSheet = state.makeRequestSheet(for: upload)
+    state.requestSheet?.requestDock.requestFailures["per_shell"] = .settled
+    state.requestSheetShowedRequest = true
+    let store = makeStore(state)
+    await store.send(.requestSheet(.presented(.permissionReplyTapped("per_shell", .reject, message: nil))))
+    #expect(store.state.requestSheet == nil, "nothing left: the sheet goes rather than show Loading")
+  }
+
+  @Test func theDotRemembersTheSheetShowedARequest() async {
+    let store = makeStore(home(forms: [question()]))
+    await store.send(.answerTapped(upload.id))
+    #expect(store.state.requestSheetShowedRequest)
+    await store.skipInFlightEffects(strict: false)
+  }
+
   @Test func aReadThatFindsNothingLeftDismissesTheSheet() async {
     let store = makeStore(home(forms: [question()]))
     await store.send(.answerTapped(upload.id))

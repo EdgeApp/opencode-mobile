@@ -162,6 +162,18 @@ extension HomeFeature {
       }
       return .none
 
+    case .requestSheet(.presented):
+      // A request the sheet showed was cleared here (Dismiss on a settled
+      // form, Deny on a settled approval): with nothing left, it goes too,
+      // never down to its first read's Loading line.
+      guard let sheet = state.requestSheet else { return .none }
+      if sheet.hasPendingRequests {
+        state.requestSheetShowedRequest = true
+      } else if state.requestSheetShowedRequest, sheet.respondingRequestIDs.isEmpty {
+        state.requestSheet = nil
+      }
+      return .none
+
     case .requestSheet:
       return .none
 
@@ -684,6 +696,7 @@ extension HomeFeature {
     }
     guard let session = state.sessions.first(where: { $0.id == sessionID }) else { return .none }
     state.requestSheet = state.makeRequestSheet(for: session)
+    state.requestSheetShowedRequest = state.requestSheet?.hasPendingRequests == true
     return .none
   }
 
