@@ -201,8 +201,14 @@ extension SessionFeature {
 
     case .requestSheetAppeared:
       // The drawer's sheet never runs `.task`: it reads the root's family,
-      // so a subagent's request shows, and its requests at once.
-      return .merge(refreshFamily(&state), .send(.requestDock(.refreshTapped)))
+      // then the requests of the family that read found (`applyFamily`, or
+      // the family failure's read), so a subagent's request is never read
+      // past or reconciled away by a root-only read. A failed read shows.
+      state.requestLoadAttempt = .manual
+      state.requestLoadError = nil
+      let family = refreshFamily(&state)
+      guard state.familyRead.isInFlight else { return refreshRequests(state) }
+      return family
 
     case .requestSheetJumpTapped:
       // Home dismisses the sheet and opens the request's session.

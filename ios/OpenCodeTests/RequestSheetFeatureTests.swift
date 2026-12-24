@@ -138,6 +138,27 @@ struct RequestSheetFeatureTests {
     await store.skipInFlightEffects(strict: false)
   }
 
+  @Test func withNoSnapshotTheSheetReadsRequestsOnlyForTheFamilyItFound() async {
+    let reads = LockIsolated<[String]>([])
+    let asked = question(session: "ses_child")
+    // Only a read that names the subagent finds its request.
+    var state = home()
+    state.sessionSnapshots.removeAll()
+    let store = makeStore(state, reads: reads)
+    store.dependencies.openCodeClient.familyPendingRequests = { _, family, _ in
+      reads.withValue { $0.append("requests:\(family.sorted().joined(separator: ","))") }
+      return family.contains("ses_child") ? .init(permissions: [], forms: [asked]) : .init(permissions: [], forms: [])
+    }
+    await store.send(.answerTapped(upload.id))
+    #expect(store.state.requestSheet?.familySessions.map(\.id) == [upload.id])
+    await store.send(.requestSheet(.presented(.requestSheetAppeared)))
+    await store.receive(\.requestSheet.presented.familyResponse)
+    await store.receive(\.requestSheet.presented.pendingRequestsResponse)
+    #expect(reads.value.filter { $0.hasPrefix("requests:") } == ["requests:ses_child,ses_upload"], "no root-only read")
+    #expect(store.state.requestSheet?.formRequests.map(\.id) == ["frm_suite"], "the subagent's request shows; the sheet stays")
+    await store.skipInFlightEffects(strict: false)
+  }
+
   @Test func answeringTheOnlyRequestDismissesTheSheet() async {
     let store = makeStore(home(forms: [question()]))
     await store.send(.answerTapped(upload.id))
