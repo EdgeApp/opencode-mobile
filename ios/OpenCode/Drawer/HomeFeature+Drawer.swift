@@ -788,8 +788,19 @@ extension HomeFeature.State {
   /// The sheet's requests, answers and completed IDs go into its session's
   /// snapshot, so opening the session later never docks again what the
   /// sheet answered (or seeds answers it changed) before the first read.
+  /// A session not opened this run has no snapshot yet: the sheet's own
+  /// state starts one, so its picks, page and drafts reach the screen that
+  /// Jump to question (or a later tap) opens.
   mutating func keepRequestSheetState() {
-    guard let sheet = requestSheet, let id = sheet.session?.id, var snapshot = sessionSnapshots[id] else { return }
+    guard let sheet = requestSheet, let id = sheet.session?.id, !recentlyDeletedIDs.contains(id) else { return }
+    let isNew = sessionSnapshots[id] == nil
+    guard var snapshot = sessionSnapshots[id] ?? SessionFeature.SwitchSnapshot(sheet) else { return }
+    if isNew {
+      // The sheet showed no transcript: what counts as seen there is left
+      // to the session's own opening, as with no snapshot.
+      snapshot.seenItemIDs = []
+      snapshot.hasUnseenItems = false
+    }
     snapshot.family = sheet.familySessions
     snapshot.familyReadAt = sheet.familyReadAt
     snapshot.permissions = sheet.permissionRequests
@@ -802,6 +813,7 @@ extension HomeFeature.State {
     snapshot.completedRequests = sheet.requestDock.completedRequestStorage
     snapshot.selectedRequest = sheet.selectedRequestID
     sessionSnapshots[id] = snapshot
+    if isNew { noteSnapshot(id) }
   }
 
   /// The sheet goes, keeping what it answered (`keepRequestSheetState`).

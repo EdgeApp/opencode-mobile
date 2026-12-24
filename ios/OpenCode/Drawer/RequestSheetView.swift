@@ -29,9 +29,9 @@ struct RequestSheetView: View {
   }
 
   /// The docked request knows where it was asked: the toolbar offers Jump.
-  static func jumpLabel(_ dock: RequestDockFeature.State) -> String? {
-    guard let id = dock.dockRequestID, dock.jumpLink(for: id) != nil else { return nil }
-    return dock.formRequests.contains { $0.id == id && $0.isQuestion } ? "Jump to question" : "Jump to request"
+  static func jumpLabel(_ sheet: SessionFeature.State) -> String? {
+    guard let id = sheet.dockRequestID, sheet.routedJumpLink(for: id, throughParents: true) != nil else { return nil }
+    return sheet.formRequests.contains { $0.id == id && $0.isQuestion } ? "Jump to question" : "Jump to request"
   }
 
   /// The review sheet the dock's Review asks for (`activePicker == .requests`).
@@ -80,7 +80,7 @@ struct RequestSheetView: View {
           .accessibilityLabel("Close")
           .accessibilityIdentifier("request-sheet-close")
         }
-        if let label = Self.jumpLabel(store.requestDock), let id = store.dockRequestID {
+        if let label = Self.jumpLabel(store.state), let id = store.dockRequestID {
           ToolbarItem(placement: .topBarTrailing) {
             Button { store.send(.requestSheetJumpTapped(requestID: id)) } label: {
               Image(systemName: "arrow.up.to.line")

@@ -194,6 +194,28 @@ struct RequestSheetFeatureTests {
     await store.skipInFlightEffects(strict: false)
   }
 
+  /// A session not opened this run has no snapshot: the sheet starts one,
+  /// so its picks reach the screen that opens it.
+  @Test func withNoSnapshotClosingTheSheetStillKeepsItsPicks() async {
+    var state = home()
+    state.sessionSnapshots.removeAll()
+    state.sessionSnapshotOrder.removeAll()
+    let asked = question()
+    let store = makeStore(state, requests: { .init(permissions: [], forms: [asked]) })
+    await store.send(.answerTapped(upload.id))
+    await store.send(.requestSheet(.presented(.requestSheetAppeared)))
+    await store.receive(\.requestSheet.presented.familyResponse)
+    await store.receive(\.requestSheet.presented.pendingRequestsResponse)
+    await store.send(.requestSheet(.presented(.formValueChanged(formID: "frm_suite", key: "q0", value: .string("Integration")))))
+    await store.send(.requestSheet(.dismiss))
+    #expect(store.state.sessionSnapshots[upload.id]?.formAnswers["frm_suite"]?["q0"] == .string("Integration"))
+    #expect(store.state.sessionSnapshots[upload.id]?.seenItemIDs.isEmpty == true)
+    #expect(store.state.sessionSnapshotOrder.last == upload.id)
+    await store.send(.sessionTapped(upload.id))
+    #expect(store.state.sessionDetail?.formAnswers["frm_suite"]?["q0"] == .string("Integration"), "the screen opens with the sheet's pick")
+    await store.skipInFlightEffects(strict: false)
+  }
+
   @Test func allowingAnApprovalDismissesTheSheet() async {
     let store = makeStore(home(permissions: [approval()]))
     await store.send(.answerTapped(upload.id))

@@ -245,10 +245,27 @@ struct RequestSheetViewTests {
   }
 
   @Test func jumpIsOfferedOnlyWhereTheRequestWasAsked() {
-    #expect(RequestSheetView.jumpLabel(sheet(forms: [suite]).requestDock) == "Jump to question")
-    #expect(RequestSheetView.jumpLabel(sheet(permissions: [shell(sourced: true)]).requestDock) == "Jump to request")
-    #expect(RequestSheetView.jumpLabel(sheet(permissions: [shell()]).requestDock) == nil)
-    #expect(RequestSheetView.jumpLabel(sheet().requestDock) == nil)
+    #expect(RequestSheetView.jumpLabel(sheet(forms: [suite])) == "Jump to question")
+    #expect(RequestSheetView.jumpLabel(sheet(permissions: [shell(sourced: true)])) == "Jump to request")
+    #expect(RequestSheetView.jumpLabel(sheet(permissions: [shell()])) == nil)
+    #expect(RequestSheetView.jumpLabel(sheet()) == nil)
+  }
+
+  /// A subagent's request offers Jump only once the family read holds its
+  /// way back to the sheet's session, which the jump pushes it over.
+  @Test func aSubagentsJumpWaitsForItsWayBack() {
+    var request = shell(sourced: true)
+    request.sessionID = "ses_grandchild"
+    let child = OpenCodeSession(id: "ses_child", title: "Child", projectID: "p", directory: "/work", updatedAt: .now, parentID: session.id)
+    let grandchild = OpenCodeSession(id: "ses_grandchild", title: "Grandchild", projectID: "p", directory: "/work", updatedAt: .now, parentID: child.id)
+    var state = sheet(permissions: [request])
+    #expect(RequestSheetView.jumpLabel(state) == nil, "before the family read")
+    #expect(state.routedJumpLink(for: request.id) == nil)
+    state.familySessions = [session, grandchild]
+    #expect(RequestSheetView.jumpLabel(state) == nil, "its parent isn't read yet")
+    #expect(state.routedJumpLink(for: request.id) != nil, "the dock pushes it over whatever is open")
+    state.familySessions = [session, child, grandchild]
+    #expect(RequestSheetView.jumpLabel(state) == "Jump to request")
   }
 
   @Test func theSheetRendersEachPhase() {

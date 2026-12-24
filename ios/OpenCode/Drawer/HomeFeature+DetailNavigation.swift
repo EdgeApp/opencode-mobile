@@ -149,6 +149,11 @@ extension HomeFeature.State {
       sessionSnapshots[rootID]?.completedRequests = snapshot.completedRequests
       sessionSnapshots[rootID]?.selectedRequest = snapshot.selectedRequest
     }
+    noteSnapshot(id)
+  }
+
+  /// `id`'s snapshot is the newest kept; the oldest beyond the limit go.
+  mutating func noteSnapshot(_ id: String) {
     sessionSnapshotOrder.removeAll { $0 == id }
     sessionSnapshotOrder.append(id)
     while sessionSnapshotOrder.count > HomeFeature.transcriptMemoryLimit {
