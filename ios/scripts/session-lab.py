@@ -1555,6 +1555,7 @@ class Fixture(approvals.Fixture):
             self.other_permissions = []
             self.other_forms = []
             self.other_requests_made = 0
+            self.other_inputs_made = 0
             self.other_replies = []
             self.merging_active = False
             self.browsing_reply_rewrites = {}
@@ -2536,8 +2537,10 @@ Check `OpenCode/SessionView.swift` alongside `ConfigPermissionV1` — **bold lea
             elif identifier := next((i for i, _ in OTHER_SESSIONS if i not in self.other_sessions), None):
                 raise ValueError("Add the other sessions first")
             elif action == "input":
-                # Each ask adds one; the first keeps the id older tests know.
-                identifier = "per_lab_other_upload" + (f"_{self.other_requests_made}" if self.other_permissions else "")
+                # Each ask adds one; the first keeps the id older tests know,
+                # and every later one is new, so none repeats a settled id.
+                identifier = "per_lab_other_upload" + (f"_{self.other_requests_made}" if self.other_inputs_made else "")
+                self.other_inputs_made += 1
                 self.other_requests_made += 1
                 self.other_permissions.append({
                     "id": identifier, "sessionID": OTHER_UPLOAD, "action": "shell",
@@ -2553,8 +2556,13 @@ Check `OpenCode/SessionView.swift` alongside `ConfigPermissionV1` — **bold lea
                 self.other_sessions[OTHER_UPLOAD]["updated"] = now
                 self.push("form.created", {"form": copy.deepcopy(self.other_forms[-1])})
             elif action == "answer":
+                # Everything waiting settles, each with its own event.
+                for request in self.other_permissions:
+                    self.push("permission.replied", {"sessionID": OTHER_UPLOAD, "id": request["id"]})
+                for request in self.other_forms:
+                    self.push("form.replied", {"sessionID": OTHER_UPLOAD, "id": request["id"]})
                 self.other_permissions = []
-                self.push("permission.replied", {"sessionID": OTHER_UPLOAD, "id": "per_lab_other_upload"})
+                self.other_forms = []
             else:
                 record = self.other_sessions[OTHER_LOGIN]
                 record.update(running=True, updated=now)

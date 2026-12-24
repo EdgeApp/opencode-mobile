@@ -851,6 +851,20 @@ class SessionLabTests(unittest.TestCase):
         self.assertEqual(state["otherReplies"][0]["body"], {"answer": {"q0": "Unit"}})
         self.assertEqual(state["otherPendingIDs"], [asks[1]["id"]])
 
+        # An ask after one settled is new, never a settled id again.
+        self.assertEqual(self.request("/lab/other-session", {"action": "input"})[0], 200)
+        self.assertEqual(self.request("/lab/other-session", {"action": "question"})[0], 200)
+        waiting = [p["id"] for p in self.request("/api/permission/request" + where)[1]["data"] if p["sessionID"] == lab.OTHER_UPLOAD]
+        self.assertEqual(len(waiting), 2)
+        self.assertNotIn(asks[0]["id"], waiting)
+        self.assertEqual(len(set(waiting)), 2)
+        form = [f["id"] for f in self.request("/api/form" + where)[1]["data"] if f["sessionID"] == lab.OTHER_UPLOAD]
+        # Answer settles everything waiting, each with its own event.
+        self.assertEqual(self.request("/lab/other-session", {"action": "answer"})[0], 200)
+        self.assertEqual([e["id"] for e in self.events("permission.replied")[-2:]], waiting)
+        self.assertEqual(self.events("form.replied")[-1], {"sessionID": lab.OTHER_UPLOAD, "id": form[0]})
+        self.assertEqual(self.request("/lab/state")[1]["otherPendingIDs"], [])
+
     def test_long_title_sessions_archive_like_other_sessions(self):
         self.select("intro")
         self.assertEqual(self.request("/lab/other-session", {"action": "long-titles"})[0], 200)
