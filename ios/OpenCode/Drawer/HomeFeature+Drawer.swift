@@ -687,6 +687,9 @@ extension HomeFeature {
   /// closes and a question folded to its bar opens.
   func answerFromDrawer(_ state: inout State, sessionID: String) -> Effect<Action> {
     if state.sessionDetail?.session?.id == sessionID {
+      // A subagent pushed over it: back to the session, as a row tap goes,
+      // so the dock that unfolds is the one on screen.
+      if !state.subagentStack.isEmpty { state.popSubagents(toDepth: 0, now: now) }
       guard state.isDrawerOpen else {
         return .send(.sessionDetail(.presented(.requestDock(.unfoldRequested))))
       }

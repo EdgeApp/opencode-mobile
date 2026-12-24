@@ -256,6 +256,22 @@ struct RequestSheetFeatureTests {
     #expect(store.state.sessionDetail?.requestDock.unfoldRequests == 1)
   }
 
+  @Test func theOpenSessionsDotUnderAPushedSubagentGoesBackToIt() async {
+    var state = home()
+    state.sessionDetail?.formRequests = [question(session: open.id)]
+    state.sessionDetail?.beginAnswering()
+    state.pushSubagent(OpenCodeSession(id: "ses_open_child", title: "Child", projectID: "p", directory: "/work", updatedAt: .distantPast, parentID: open.id))
+    #expect(state.topDetail?.session?.id == "ses_open_child")
+    let store = makeStore(state)
+    await store.send(.answerTapped(open.id))
+    #expect(store.state.subagentStack.isEmpty, "the session's own screen is on top")
+    #expect(store.state.topDetail?.session?.id == open.id)
+    #expect(store.state.unfoldsDockOnDrawerClose)
+    await store.send(.sessionDrawerArrived(isOpen: false))
+    await store.receive(\.sessionDetail.presented.requestDock.unfoldRequested)
+    #expect(store.state.sessionDetail?.requestDock.unfoldRequests == 1)
+  }
+
   @Test func withTheDrawerClosedTheOpenSessionsAnswerUnfoldsAtOnce() async {
     let store = makeStore(home(drawerOpen: false))
     await store.send(.answerTapped(open.id))
