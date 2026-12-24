@@ -305,7 +305,7 @@ struct RequestSheetFeatureTests {
     await store.skipReceivedActions(strict: false)
     #expect(store.state.sessionDetail?.session?.id == upload.id, "the parent opens under it")
     #expect(store.state.topDetail?.session?.id == "ses_child")
-    #expect(store.state.sessions.contains { $0.id == "ses_child" }, "the family read's subagent is known to Home")
+    #expect(!store.state.sessions.contains { $0.id == "ses_child" }, "a subagent never joins Home's roots, so its root keeps its dot")
     #expect(store.state.pendingRequestJump == nil)
     #expect(jumps.value == ["subagent"])
     await store.skipInFlightEffects(strict: false)

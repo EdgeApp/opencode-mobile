@@ -704,17 +704,39 @@ extension HomeFeature {
     }
     guard let link else { return .none }
     state.requestSheet = nil
-    // Home lists a page of roots: a subagent comes from the sheet's family
-    // read, and gets no drawer row (the drawer lists roots only).
-    if !state.sessions.contains(where: { $0.id == owner }),
-       let session = sheet.familySessions.first(where: { $0.id == owner }) {
-      state.sessions.insert(session, at: 0)
+    // Home lists a page of roots, and only roots are its drawer's rows and
+    // its attention's roots: a subagent comes from the sheet's family read
+    // and is pushed over the root, through any subagents between them,
+    // without joining that list.
+    var chain: [OpenCodeSession] = []
+    if owner != root.id, !state.sessions.contains(where: { $0.id == owner }) {
+      guard let subagent = sheet.familySessions.first(where: { $0.id == owner }) else { return .none }
+      chain = [subagent]
+      var parentID = subagent.parentID
+      while let id = parentID, id != root.id,
+            let parent = sheet.familySessions.first(where: { $0.id == id }),
+            !chain.contains(where: { $0.id == id }) {
+        chain.insert(parent, at: 0)
+        parentID = parent.parentID
+      }
+      guard parentID == root.id else { return .none }
     }
     state.pendingRequestJump = PendingRequestJump(sessionID: owner, link: link)
     // The session comes forward from under the drawer, as a row tap brings it.
     if state.isDrawerOpen { state.drawerCloseRequests += 1 }
-    let open = reduceDrawer(into: &state, action: .sessionTapped(owner))
-    return .merge(open, releaseRequestJump(&state))
+    guard !chain.isEmpty else {
+      let open = reduceDrawer(into: &state, action: .sessionTapped(owner))
+      return .merge(open, releaseRequestJump(&state))
+    }
+    let open = reduceDrawer(into: &state, action: .sessionTapped(root.id))
+    guard state.sessionDetail?.session?.id == root.id, state.catchUp == nil else {
+      state.pendingRequestJump = nil
+      return open
+    }
+    state.popSubagents(toDepth: 0, now: now)
+    for session in chain { state.pushSubagent(session, now: now) }
+    let reads = cancelBackgroundTranscriptReads(&state, including: chain.map(\.id))
+    return .merge(open, reads, releaseRequestJump(&state))
   }
 
   /// Hands the waiting jump to its session once that screen is on top. It
