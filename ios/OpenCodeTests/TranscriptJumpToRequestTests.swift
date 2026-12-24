@@ -58,6 +58,31 @@ struct TranscriptJumpToRequestTests {
     #expect(id == entries.last { $0.contains(itemID: "msg_a-text-0") }?.id)
   }
 
+  /// A step that opens with its question has no row of its own while it
+  /// waits: the screen aims the jump at the row before it, and the list
+  /// finds that row.
+  @Test func aQuestionAloneInItsMessageLandsOnTheRowBeforeIt() {
+    let items: [OpenCodeTranscriptItem] = [
+      .userText(id: "msg_u", text: "Go"),
+      tool("msg_a", "call_q", name: "question", status: .running),
+    ]
+    let link = OpenCodeToolLink(messageID: "msg_a", callID: "call_q")
+    let landing = SessionFeature.jumpLanding(for: link, in: items)
+    #expect(landing.itemID == "msg_u")
+    let entries = TranscriptEntry.build(from: items)
+    let id = TranscriptListViewController.jumpEntryID(
+      for: TranscriptJumpTarget(token: 1, itemID: landing.itemID, messageID: landing.messageID), in: entries
+    )
+    #expect(id != nil)
+    #expect(entries.first { $0.id == id }?.contains(itemID: "msg_u") == true)
+    // With a lead-in, the message's own row.
+    let withLeadIn = [items[0], text("msg_a", "First, a question."), items[1]]
+    #expect(SessionFeature.jumpLanding(for: link, in: withLeadIn).itemID == "msg_a-tool-call_q")
+    // First in the window: the row after it.
+    let first = [items[1], .userText(id: "msg_u2", text: "Later")]
+    #expect(SessionFeature.jumpLanding(for: link, in: first).itemID == "msg_u2")
+  }
+
   @Test func anUnknownMessageResolvesToNothing() {
     let entries = TranscriptEntry.build(from: [.userText(id: "msg_u", text: "Go"), text("msg_a", "Done.")])
     #expect(TranscriptListViewController.jumpEntryID(for: target("msg_gone", "call_x"), in: entries) == nil)
@@ -261,6 +286,68 @@ struct TranscriptJumpToRequestTests {
     h.controller.view.layoutIfNeeded()
     await settle()
     #expect(h.controller.visit.pendingJumpTarget == nil)
+  }
+
+  /// A waiting jump outlasts updates that leave the rows alone, and runs
+  /// when its row arrives a few row changes later.
+  @Test func aWaitingJumpOutlastsUnrelatedUpdates() async throws {
+    let all = items()
+    let base = Array(all.prefix(4))
+    let h = try harness(base, reduceMotion: true)
+    defer { h.window.isHidden = true }
+    let jump = target("msg_ask", "call_q")
+    h.controller.update(configuration: h.configuration, composerHeight: 80, top: .init(), reduceMotion: true, jumpRequest: 0, jumpTarget: jump)
+    #expect(h.controller.visit.pendingJumpTarget != nil)
+    // The composer grows; a streamed row lands: neither brings the row.
+    h.controller.update(configuration: h.configuration, composerHeight: 120, top: .init(), reduceMotion: true, jumpRequest: 0, jumpTarget: jump)
+    var next = h.configuration
+    next.entries = TranscriptEntry.build(from: Array(all.prefix(6)))
+    h.controller.update(configuration: next, composerHeight: 120, top: .init(), reduceMotion: true, jumpRequest: 0, jumpTarget: jump)
+    #expect(h.controller.visit.pendingJumpTarget != nil, "still waiting for its row")
+    next.entries = TranscriptEntry.build(from: all)
+    h.controller.update(configuration: next, composerHeight: 120, top: .init(), reduceMotion: true, jumpRequest: 0, jumpTarget: jump)
+    h.controller.view.layoutIfNeeded()
+    await settle()
+    #expect(h.controller.visit.pendingJumpTarget == nil)
+  }
+
+  /// A jump that never finds its row is dropped after a bounded number of
+  /// row changes, never firing long after.
+  @Test func aWaitingJumpIsDroppedAfterItsRowChangeLimit() throws {
+    let all = items()
+    let h = try harness(Array(all.prefix(2)), reduceMotion: true)
+    defer { h.window.isHidden = true }
+    let jump = target("msg_gone", "call_x")
+    h.controller.update(configuration: h.configuration, composerHeight: 80, top: .init(), reduceMotion: true, jumpRequest: 0, jumpTarget: jump)
+    var next = h.configuration
+    for count in 0..<TranscriptListViewController.pendingJumpEntryChangeLimit {
+      #expect(h.controller.visit.pendingJumpTarget != nil)
+      next.entries = TranscriptEntry.build(from: Array(all.prefix(3 + count)))
+      h.controller.update(configuration: next, composerHeight: 80, top: .init(), reduceMotion: true, jumpRequest: 0, jumpTarget: jump)
+    }
+    #expect(h.controller.visit.pendingJumpTarget == nil)
+  }
+
+  /// Jump in a session, swap to another of its family and back (each swap
+  /// numbers the screen's jumps from 1 again): the next jump still runs.
+  @Test func aJumpAfterSwappingAwayAndBackRuns() async throws {
+    let base = Array(items().prefix(4))
+    let h = try harness(base, reduceMotion: true)
+    defer { h.window.isHidden = true }
+    let jump = target("msg_ask", "call_q")
+    func show(_ sessionID: String?, generation: Int, _ target: TranscriptJumpTarget?) {
+      var next = h.configuration
+      next.sessionID = sessionID
+      next.historyGeneration = generation
+      h.controller.update(configuration: next, composerHeight: 80, top: .init(), reduceMotion: true, jumpRequest: 0, jumpTarget: target)
+    }
+    show(h.configuration.sessionID, generation: 0, jump)
+    #expect(h.controller.visit.pendingJumpTarget != nil)
+    show("ses_jump_child", generation: 1, nil)
+    show(h.configuration.sessionID, generation: 2, nil)
+    #expect(h.controller.visit.pendingJumpTarget == nil)
+    show(h.configuration.sessionID, generation: 2, jump)
+    #expect(h.controller.visit.pendingJumpTarget != nil, "token 1 again in the same session, after a swap: it jumps")
   }
 
   /// Each session's screen numbers its jumps from 1, and the list outlives

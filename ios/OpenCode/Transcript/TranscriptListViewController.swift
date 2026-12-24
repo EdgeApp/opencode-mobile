@@ -83,8 +83,12 @@ final class TranscriptListViewController: UIViewController, UICollectionViewDele
     /// Jump to question: the row the slide is headed for instead of the
     /// New divider (`glide(toEntry:)`).
     var revealEntry: ItemID?
-    /// A jump whose row hadn't drawn when it came: tried after the next update.
+    /// A jump whose row hadn't drawn when it came: tried after each update
+    /// until its row is there, for `pendingJumpEntryChangeLimit` updates
+    /// that change the rows at most.
     var pendingJumpTarget: TranscriptJumpTarget?
+    /// Updates that changed the rows since `pendingJumpTarget` was kept.
+    var pendingJumpEntryChanges = 0
     var revealClock: CFTimeInterval = 0
     var revealDeadline: CFTimeInterval = 0
     /// The slide's rows still below the screen: each fades and rises in as it
@@ -233,7 +237,8 @@ final class TranscriptListViewController: UIViewController, UICollectionViewDele
   var lastJumpRequest = 0
   /// The last Jump to question this list ran (`TranscriptJumpTarget.token`)
   /// and the session it ran in: each session's screen numbers its jumps
-  /// from 1, and this list outlives a swapped-in session.
+  /// from 1 (again from 1 after a family swap), and this list outlives a
+  /// swapped-in session, so a session change forgets both.
   var lastJumpTargetToken: Int?
   var lastJumpTargetSessionID: String?
   /// The one display link for transcript motion: the follower (every
@@ -762,6 +767,10 @@ final class TranscriptListViewController: UIViewController, UICollectionViewDele
     let sendChanged = !sessionChanged && newConfiguration.sendGeneration != configuration.sendGeneration
 
     if sessionChanged {
+      // The session coming in numbers its jumps afresh: its first must run
+      // even when it repeats the token the last session's jump had.
+      lastJumpTargetToken = nil
+      lastJumpTargetSessionID = nil
       MarkHandoffTrace.record("session-change", in: view.window)
       UIView.performWithoutAnimation { resetForSessionChange() }
     } else if draftBecameSession, hasLaidOutContent {
@@ -838,7 +847,7 @@ final class TranscriptListViewController: UIViewController, UICollectionViewDele
       lastJumpTargetSessionID = newConfiguration.sessionID
       jump(to: jumpTarget)
     } else if visit.pendingJumpTarget != nil, !sessionChanged {
-      retryPendingJump()
+      retryPendingJump(rowsChanged: oldConfiguration.entries != newConfiguration.entries)
     }
   }
 

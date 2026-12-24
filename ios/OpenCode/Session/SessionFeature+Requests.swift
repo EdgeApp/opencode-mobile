@@ -47,6 +47,25 @@ extension SessionFeature {
     return runRequestJump(&state, search)
   }
 
+  /// The row a jump to `link` lands on: its message's own, or, when the
+  /// message's only row is the waiting question (a step that opens with it,
+  /// which the transcript leaves to the dock), the row just before it (the
+  /// prompt or the previous step), else the one just after. The list
+  /// resolves the same item (`TranscriptListViewController.jumpEntryID`).
+  nonisolated static func jumpLanding(for link: OpenCodeToolLink, in visible: [OpenCodeTranscriptItem]) -> (itemID: String, messageID: String) {
+    let rows = MessageRows(link.messageID)
+    guard let first = visible.firstIndex(where: rows.contains),
+          let last = visible.lastIndex(where: rows.contains),
+          !visible[first...last].contains(where: { rows.contains($0) && !TranscriptEntry.isDockOwned($0) }) else {
+      return (link.itemID, link.messageID)
+    }
+    let shown = { (item: OpenCodeTranscriptItem) in !TranscriptEntry.isDockOwned(item) }
+    guard let landing = visible[..<first].last(where: shown) ?? visible[(last + 1)...].first(where: shown) else {
+      return (link.itemID, link.messageID)
+    }
+    return (landing.id, messageID(for: landing))
+  }
+
   /// Lands on the message when the window shows it; otherwise pages back
   /// with Show Earlier until it does, `requestJumpPageLimit` times at most,
   /// then lands on the earliest row with the error line. With nothing
@@ -57,7 +76,8 @@ extension SessionFeature {
     let visible = state.visibleItems
     if visible.contains(where: rows.contains) {
       state.requestJump = nil
-      state.requestTranscriptJump(itemID: search.link.itemID, messageID: search.link.messageID)
+      let landing = Self.jumpLanding(for: search.link, in: visible)
+      state.requestTranscriptJump(itemID: landing.itemID, messageID: landing.messageID)
       return .none
     }
     if paging, state.earlierHistoryRetriesOnReconnect {

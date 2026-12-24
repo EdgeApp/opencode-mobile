@@ -33,11 +33,17 @@ extension TranscriptListViewController {
     return reduceMotion || MotionReduce.isEnabled ? .crossFade(item) : .glide(item)
   }
 
+  /// Row changes a waiting jump outlasts before it is dropped: enough for
+  /// the snapshot that brings its row (a Show Earlier page, the first read)
+  /// to land behind streamed rows, without a stale jump firing much later.
+  static let pendingJumpEntryChangeLimit = 8
+
   /// Runs a jump the screen asked for. A row not drawn yet (the jump came
-  /// with the read that brings it) waits for the next update.
+  /// with the read that brings it) waits for the update that draws it.
   func jump(to target: TranscriptJumpTarget) {
     guard hasLaidOutContent, let plan = jumpPlan(for: target) else {
       visit.pendingJumpTarget = target
+      visit.pendingJumpEntryChanges = 0
       return
     }
     visit.pendingJumpTarget = nil
@@ -50,11 +56,18 @@ extension TranscriptListViewController {
     }
   }
 
-  /// A waiting jump whose row has drawn since: once, then it is dropped.
-  func retryPendingJump() {
+  /// A waiting jump, tried again: it runs once its row has drawn. An
+  /// update that leaves the rows alone (the composer's height, an inset)
+  /// keeps it waiting; after `pendingJumpEntryChangeLimit` updates that
+  /// change the rows without bringing its row, it is dropped.
+  func retryPendingJump(rowsChanged: Bool = false) {
     guard let target = visit.pendingJumpTarget, hasLaidOutContent else { return }
+    guard let plan = jumpPlan(for: target) else {
+      if rowsChanged { visit.pendingJumpEntryChanges += 1 }
+      if visit.pendingJumpEntryChanges >= Self.pendingJumpEntryChangeLimit { visit.pendingJumpTarget = nil }
+      return
+    }
     visit.pendingJumpTarget = nil
-    guard let plan = jumpPlan(for: target) else { return }
     beginJump()
     switch plan {
     case let .glide(item):
