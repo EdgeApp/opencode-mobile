@@ -391,6 +391,21 @@ struct RequestSheetFeatureTests {
     await store.skipInFlightEffects(strict: false)
   }
 
+  @Test func aSheetOpenedWhileReconnectingReadsOnceTheServerIsBack() async {
+    let reads = LockIsolated<[String]>([])
+    var state = home(forms: [question()])
+    state.connection.connectionStatus = .reconnecting
+    let store = makeStore(state, reads: reads)
+    await store.send(.answerTapped(upload.id))
+    #expect(store.state.requestSheet?.requestsConnectionIsAvailable == false)
+    reads.setValue([])
+    await store.send(.snapshotRefreshed(.init(projects: [], sessions: [open, upload], activeSessionIDs: [])))
+    await store.skipReceivedActions(strict: false)
+    #expect(store.state.requestSheet?.requestsConnectionIsAvailable == true, "Home tells the sheet the server is back")
+    #expect(reads.value.contains { $0.hasPrefix("requests:") }, "and it reads its requests then")
+    await store.skipInFlightEffects(strict: false)
+  }
+
   @Test func theSheetsStateIsBuiltFromHomesConnection() {
     var state = home(forms: [question()])
     state.connection.connectionStatus = .reconnecting

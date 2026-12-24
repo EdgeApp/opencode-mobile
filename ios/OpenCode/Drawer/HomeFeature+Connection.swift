@@ -352,8 +352,13 @@ extension HomeFeature {
       )
       // The open screen hears the server is back, a draft too: a draft that
       // becomes a session in place starts its polls from there.
-      let detailReconnected: Effect<Action> = wasConnected || state.sessionDetail == nil
+      let screenReconnected: Effect<Action> = wasConnected || state.sessionDetail == nil
         ? .none : .send(.sessionDetail(.presented(.requestsConnectionChanged(true))))
+      // The request sheet too, opened while the server was away: its read
+      // was dropped, and it reads now.
+      let sheetReconnected: Effect<Action> = state.requestSheet.map { !$0.requestsConnectionIsAvailable } == true
+        ? .send(.requestSheet(.presented(.requestsConnectionChanged(true)))) : .none
+      let detailReconnected = Effect<Action>.merge(screenReconnected, sheetReconnected)
       // A whole run can start and finish while disconnected. Even idle →
       // idle must revalidate the transcript, not just the working indicator.
       if let detail = state.sessionDetail, let openID = detail.session?.id {
