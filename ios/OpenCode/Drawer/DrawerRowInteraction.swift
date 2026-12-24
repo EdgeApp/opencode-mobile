@@ -29,6 +29,18 @@ struct DrawerRowInteraction {
   var windowTarget: SessionWindowTarget? = nil
   var lifted: (String?) -> Void
   var reducedMotion = false
+  /// A waiting row's Answer: a tap inside `answerRegion` (the status dot's
+  /// 44 pt square, in the touch surface's coordinates) answers instead of
+  /// opening the session. Both nil on a row that isn't waiting.
+  var answer: (() -> Void)? = nil
+  var answerRegion: CGRect? = nil
+  /// A finger is down in `answerRegion` (true) or has left it (false).
+  var answerPressed: ((Bool) -> Void)? = nil
+
+  /// Whether a touch at `point` is the row's Answer.
+  func answers(at point: CGPoint) -> Bool {
+    answer != nil && answerRegion?.contains(point) == true
+  }
 
   /// Gives `view` the row's touches, all answered by `coordinator`: the
   /// hold menu, the lift and drag, drops, the tap and the touch observer.
@@ -41,11 +53,11 @@ struct DrawerRowInteraction {
     drag.isEnabled = coordinator.row.reorderable
     view.addInteraction(drag)
     view.addInteraction(UIDropInteraction(delegate: coordinator))
-    let tap = UITapGestureRecognizer(target: coordinator, action: #selector(Coordinator.selectRow))
+    let tap = UITapGestureRecognizer(target: coordinator, action: #selector(Coordinator.selectRow(_:)))
     tap.delegate = coordinator
     view.addGestureRecognizer(tap)
     let lift = LiftTouchObserver(
-      began: { [weak coordinator] view, first in coordinator?.touchBegan(in: view, first: first) },
+      began: { [weak coordinator] view, first, point in coordinator?.touchBegan(in: view, first: first, at: point) },
       ended: { [weak coordinator] cancelled in coordinator?.touchEnded(cancelled: cancelled) }
     )
     lift.delegate = coordinator
@@ -87,11 +99,12 @@ struct DrawerRowInteraction {
   /// the row but never opens its menu (the finger lifted early) still
   /// releases the lift.
   final class LiftTouchObserver: UIGestureRecognizer {
-    /// The row's view, and whether the touch is the hold's first finger.
-    private let began: (UIView?, Bool) -> Void
+    /// The row's view, whether the touch is the hold's first finger, and
+    /// where it landed in the row's view.
+    private let began: (UIView?, Bool, CGPoint?) -> Void
     private let ended: (_ cancelled: Bool) -> Void
     init(
-      began: @escaping (UIView?, Bool) -> Void,
+      began: @escaping (UIView?, Bool, CGPoint?) -> Void,
       ended: @escaping (_ cancelled: Bool) -> Void
     ) {
       self.began = began
@@ -103,7 +116,7 @@ struct DrawerRowInteraction {
     }
     private var fingers = 0
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
-      began(view, fingers == 0)
+      began(view, fingers == 0, touches.first.map { $0.location(in: view) })
       fingers += max(1, touches.count)
     }
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
@@ -138,7 +151,17 @@ struct DrawerRowInteraction {
     var row: DrawerRowInteraction
     fileprivate weak var rowView: DrawerRowView?
     init(row: DrawerRowInteraction) { self.row = row }
-    @objc func selectRow() { row.select() }
+    @objc func selectRow(_ tap: UITapGestureRecognizer) { select(at: tap.location(in: tap.view)) }
+
+    /// A tap at `point` in the row's view: Answer inside the dot's region
+    /// of a waiting row, else the session opens.
+    func select(at point: CGPoint) {
+      if row.answers(at: point), let answer = row.answer {
+        answer()
+      } else {
+        row.select()
+      }
+    }
 
     // swiftlang/swift#88036; see ConnectionMonitor
     nonisolated deinit {
@@ -418,6 +441,10 @@ struct DrawerRowInteraction {
     /// later, by when the menu would be showing.
     func touchEnded(cancelled: Bool = false) {
       cancelPendingPress()
+      if isAnswerPressed {
+        isAnswerPressed = false
+        row.answerPressed?(false)
+      }
       guard held != nil else { return }
       pendingRelease?.cancel()
       // The list scrolling or the drawer moving took the touch: the row goes
@@ -444,12 +471,23 @@ struct DrawerRowInteraction {
 
     /// A new touch on the row: an earlier hold's late release must not take
     /// this one's lift.
-    func touchBegan(in view: UIView? = nil, first: Bool = true) {
+    func touchBegan(in view: UIView? = nil, first: Bool = true, at point: CGPoint? = nil) {
       pendingRelease?.cancel()
       pendingRelease = nil
       diagnostics?.touchBegan(row.sessionID, first: first)
+      // The dot's region answers: it highlights the dot and never pre-warms
+      // the transcript, since the session doesn't open.
+      if first, let point, row.answers(at: point) {
+        cancelPendingPress()
+        isAnswerPressed = true
+        row.answerPressed?(true)
+        return
+      }
       beginPress(in: view)
     }
+
+    /// A finger is down in the Answer region (`touchBegan`).
+    private(set) var isAnswerPressed = false
 
     /// How long a finger rests on a row before it's a press (the session's
     /// transcript starts loading), unless the list starts scrolling first.

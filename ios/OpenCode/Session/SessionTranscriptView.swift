@@ -466,6 +466,7 @@ struct SessionTranscriptView: View {
       hasEarlierItems: store.hasEarlierItems,
       isLoadingEarlier: store.isLoadingEarlier,
       earlierHistoryError: store.earlierHistoryError,
+      historyNotice: store.requestJumpNotice,
       isLoading: store.isTranscriptLoading,
       showsEmptyState: store.showsEmptyState,
       isRunning: showsWorking,
@@ -641,7 +642,7 @@ struct SessionTranscriptView: View {
   }
 }
 
-/// Observes `scrollEdgeBridge.composerHeight` and `scrollEdgeBridge.jumpRequest`
+/// Observes `scrollEdgeBridge.composerHeight`, `jumpRequest` and `jumpTarget`
 /// so geometry/jump updates never re-evaluate `SessionView` or `SessionTranscriptView`.
 private struct TranscriptListHost: View {
   let configuration: TranscriptListViewController.Configuration
@@ -656,6 +657,7 @@ private struct TranscriptListHost: View {
     TranscriptListView(
       configuration: configuration,
       jumpRequest: scrollEdgeBridge.jumpRequest,
+      jumpTarget: scrollEdgeBridge.jumpTarget,
       composerHeight: scrollEdgeBridge.composerHeight,
       scrollEdgeBridge: scrollEdgeBridge,
       top: top,

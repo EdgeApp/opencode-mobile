@@ -5,6 +5,8 @@ import UIKit
 struct TranscriptHistoryStatusView: View {
   var isLoading: Bool
   var error: String?
+  /// A line with nothing to retry (Jump to question's not-found).
+  var notice: String? = nil
   var retry: () -> Void
 
   var body: some View {
@@ -20,6 +22,8 @@ struct TranscriptHistoryStatusView: View {
           .buttonStyle(.plain)
           .font(.footnote)
           .frame(minHeight: 44)
+      } else if let notice {
+        Text(notice).font(.footnote).foregroundStyle(.secondary)
       } else {
         Color.clear.frame(height: 1).accessibilityHidden(true)
       }

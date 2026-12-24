@@ -17,6 +17,17 @@ struct RequestDockView: View {
   var gesture: RequestPanelGesture? = nil
   /// The session's height limit for the panel (`RequestPanelCap`).
   var cap: CGFloat? = nil
+  /// Docked in the composer's glass, or the drawer's request sheet's body.
+  var presentation: Presentation = .docked
+
+  enum Presentation: Equatable {
+    case docked
+    /// On the sheet's background: no × or Jump (the toolbar has them), no
+    /// glass geometry or fold, and no arrival (the sheet's slide is it).
+    case sheet
+  }
+
+  private var isSheet: Bool { presentation == .sheet }
   @State private var ownGesture = RequestPanelGesture()
   /// How far the docked question is folded to its bar: 0 open, 1 folded.
   @State private var collapse: CGFloat = 0
@@ -94,7 +105,7 @@ struct RequestDockView: View {
 
   /// Arrived and not yet leaving (`leave`).
   private func isShowing(_ shown: Shown) -> Bool {
-    arrivedID == shown.id
+    arrivedID == shown.id || isSheet
   }
 
   private var live: Shown? {
@@ -135,8 +146,16 @@ struct RequestDockView: View {
           }
           .allowsHitTesting(live != nil)
           .accessibilityHidden(live == nil)
-          .transition(.identity)
+          .transition(isSheet ? sheetSwap : .identity)
       }
+    }
+    .modifier(SheetSwapAnimation(enabled: isSheet, value: live?.id, reduceMotion: reducedMotion))
+    .onChange(of: store.requestDock.unfoldRequests) {
+      // Answer on this session's drawer row: a question folded to its bar
+      // opens as a tap on the bar does, the glass on the same spring.
+      let target = collapseTarget
+      guard !isSheet, let id = target.id, target.collapsed else { return }
+      settleCollapse(id, collapsed: false, velocity: 0)
     }
     .onChange(of: store.session?.id) { old, new in
       if old == nil, new != nil, new == store.draftBecameSessionID { return }
@@ -255,7 +274,8 @@ struct RequestDockView: View {
     spoken: String,
     closes: Bool,
     progress: (page: Int, count: Int)? = nil,
-    onBack: (() -> Void)? = nil
+    onBack: (() -> Void)? = nil,
+    jumpsFrom requestID: String? = nil
   ) -> some View {
     // Top-aligned, each item centred in its own 44 pt, so × stays on the
     // corner arc however tall larger text makes the row.
@@ -292,11 +312,33 @@ struct RequestDockView: View {
         .foregroundStyle(.secondary)
         .frame(minHeight: 44)
       }
+      if !isSheet, let requestID, store.state.routedJumpLink(for: requestID) != nil {
+        jumpButton(requestID)
+          .transition(.scale(scale: MotionReduce.scale(Motion.swapScale.value, reduceMotion: reducedMotion)).combined(with: .opacity))
+      }
       if store.reviewRequestIDs.count > 1 { queueMenu }
-      if closes { closeButton }
+      if closes, !isSheet { closeButton }
     }
     .frame(minHeight: 44)
-    .padding(.top, Self.headerTop)
+    .padding(.top, isSheet ? 0 : Self.headerTop)
+    // A link that arrives after the request does swaps the button in.
+    .animation(Motion.swap.animation(reduceMotion: reducedMotion), value: requestID.flatMap { store.state.routedJumpLink(for: $0) })
+  }
+
+  /// Jump to question: the chat goes to the message that asked, so its
+  /// lead-in can be read. Styled as Back is, a plain glyph in 44 pt.
+  private func jumpButton(_ requestID: String) -> some View {
+    let isQuestion = store.formRequests.first(where: { $0.id == requestID })?.isQuestion == true
+    return Button { store.send(.requestDock(.jumpTapped(requestID))) } label: {
+      Image(systemName: "arrow.up.to.line")
+        .font(.body.weight(.medium))
+        .foregroundStyle(.primary)
+        .frame(width: 44, height: 44)
+        .contentShape(.rect)
+    }
+    .buttonStyle(.plain)
+    .accessibilityLabel(isQuestion ? "Jump to question" : "Jump to request")
+    .accessibilityIdentifier("request-jump")
   }
 
   private var closeButton: some View {
@@ -359,7 +401,36 @@ struct RequestDockView: View {
 
   // MARK: Questions and small forms
 
+  @ViewBuilder
   private func formPanel(_ form: OpenCodeFormRequest, answers: [String: OpenCodeFormValue], storedPage: Int) -> some View {
+    if isSheet {
+      // The sheet's form has no fold: it scrolls with the sheet.
+      sheetFormPanel(form, answers: answers, storedPage: storedPage)
+    } else {
+      dockedFormPanel(form, answers: answers, storedPage: storedPage)
+    }
+  }
+
+  private func formPage(_ form: OpenCodeFormRequest, answers: [String: OpenCodeFormValue], storedPage: Int)
+    -> (fields: [OpenCodeFormField], page: Int, pageCount: Int, caption: String)
+  {
+    let fields = form.activeFields(answers: answers)
+    let pageCount = form.isQuestion ? fields.count : 1
+    let page = min(storedPage, max(pageCount - 1, 0))
+    let caption = captionText(
+      form.isQuestion ? (fields[safe: page]?.title?.nonEmpty ?? "Question") : form.title,
+      sessionID: form.sessionID,
+      mcpServer: form.mcpServer
+    )
+    return (fields, page, pageCount, caption)
+  }
+
+  private func sheetFormPanel(_ form: OpenCodeFormRequest, answers: [String: OpenCodeFormValue], storedPage: Int) -> some View {
+    let page = formPage(form, answers: answers, storedPage: storedPage)
+    return openFormPanel(form, fields: page.fields, page: page.page, pageCount: page.pageCount, caption: page.caption, answers: answers)
+  }
+
+  private func dockedFormPanel(_ form: OpenCodeFormRequest, answers: [String: OpenCodeFormValue], storedPage: Int) -> some View {
     let fields = form.activeFields(answers: answers)
     let pageCount = form.isQuestion ? fields.count : 1
     let page = min(storedPage, max(pageCount - 1, 0))
@@ -410,7 +481,8 @@ struct RequestDockView: View {
         header(
           Text(caption), spoken: caption, closes: true,
           progress: (page, pageCount),
-          onBack: page > 0 ? { changePage(form.id, to: page - 1) } : nil
+          onBack: page > 0 ? { changePage(form.id, to: page - 1) } : nil,
+          jumpsFrom: form.id
         )
         // Each page measures afresh and slides in from the side it comes from.
         Group {
@@ -520,9 +592,17 @@ struct RequestDockView: View {
       collapse = target
       // Filed before the reducer hears, so the spring, not its rest, draws it.
       collapseFor = CollapseTarget(id: formID, collapsed: collapsed)
+      // The reducer hears in the same transaction: `fold` draws `collapse`
+      // only once the two agree, so a fold filed outside it lands at rest.
+      store.send(.requestCollapseChanged(requestID: formID, collapsed: collapsed))
     }
-    store.send(.requestCollapseChanged(requestID: formID, collapsed: collapsed))
     UIAccessibility.post(notification: .layoutChanged, argument: nil)
+  }
+
+  /// In the sheet, the next request's form enters on the frame the last
+  /// one starts leaving (`Motion.swap`); Reduce Motion only cross-fades.
+  private var sheetSwap: AnyTransition {
+    .scale(scale: MotionReduce.scale(Motion.swapScale.value, reduceMotion: reducedMotion)).combined(with: .opacity)
   }
 
   /// The new page slides in on the frame the old one slides out; under
@@ -625,7 +705,7 @@ struct RequestDockView: View {
   private func sheetPanel(_ form: OpenCodeFormRequest) -> some View {
     let caption = captionText("", sessionID: form.sessionID, mcpServer: form.mcpServer)
     return VStack(alignment: .leading, spacing: 0) {
-      header(Text(caption.isEmpty ? "Form" : caption), spoken: caption.isEmpty ? form.title : caption, closes: true)
+      header(Text(caption.isEmpty ? "Form" : caption), spoken: caption.isEmpty ? form.title : caption, closes: true, jumpsFrom: form.id)
       Text(form.title)
         .font(.body)
         .fixedSize(horizontal: false, vertical: true)
@@ -657,7 +737,7 @@ struct RequestDockView: View {
     let settled = store.requestDock.requestFailures[permission.id]?.isSettled == true
     return RequestPanelFallback {
       VStack(alignment: .leading, spacing: 0) {
-        header(caption, spoken: spoken, closes: settled)
+        header(caption, spoken: spoken, closes: settled, jumpsFrom: permission.id)
         summaryRow(permission, command: command, expanded: expanded)
         if expanded {
           FadingScroll(
@@ -860,3 +940,19 @@ private struct FadingScroll<Content: View>: View {
 }
 
 /// A choice: its mark on the title's baseline, the title 12 pt after it.
+
+/// The sheet's form swaps between requests on `Motion.swap`; the docked
+/// panel keeps its own arrival and leave.
+private struct SheetSwapAnimation<Value: Equatable>: ViewModifier {
+  var enabled: Bool
+  var value: Value
+  var reduceMotion: Bool
+
+  func body(content: Content) -> some View {
+    if enabled {
+      content.animation(Motion.swap.animation(reduceMotion: reduceMotion), value: value)
+    } else {
+      content
+    }
+  }
+}

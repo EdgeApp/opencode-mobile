@@ -120,6 +120,17 @@ struct SessionFeature {
     var browsingWindowStartID: String?
     var earlierHistory: EarlierHistory = .unknownEdge
     var earlierHistoryError: String?
+    /// Jump to question asked before this visit's first newest-page read
+    /// landed: that read releases it (`resolvePendingJump`).
+    var pendingJump: OpenCodeToolLink?
+    /// Jump to question paging back through earlier history for its message.
+    var requestJump: RequestJumpSearch?
+    /// The last jump paged back as far as it may without finding its
+    /// message: the history row says so until the next jump. Apart from
+    /// `earlierHistoryError`, so scrolling up still pages on its own.
+    var requestJumpNotice: String?
+    /// The row the transcript is asked to show (`SessionScrollEdgeBridge.jumpTarget`).
+    var transcriptJumpTarget: TranscriptJumpTarget?
     /// An automatic page failed because the server was unreachable; page
     /// again quietly once the connection is back instead of showing an error.
     var earlierHistoryRetriesOnReconnect = false
@@ -793,6 +804,14 @@ struct SessionFeature {
     /// A live permission/question/form event; the request list is stale.
     case requestsChanged
     case requestDock(RequestDockFeature.Action)
+    /// Jump to question: show the message holding a waiting request, paging
+    /// back to it when it is earlier than the loaded rows.
+    case jumpToRequest(OpenCodeToolLink)
+    /// The drawer's request sheet showed this screen's state: it reads the
+    /// family and its requests once (it never sends `.task`).
+    case requestSheetAppeared
+    /// Jump to question in the drawer's request sheet; Home handles it.
+    case requestSheetJumpTapped(requestID: String)
     case sessionInfoTapped
     case reportProblemTapped
     case sendFeedbackTapped
@@ -812,6 +831,10 @@ struct SessionFeature {
       case openSession(OpenCodeSession, toolID: String? = nil)
       /// Push a subagent of this session's family over this screen.
       case openSubagent(OpenCodeSession)
+      /// The dock's Jump on a subagent's request: open that subagent, the
+      /// last of its family line from the root down, and jump in its
+      /// transcript, where the request was asked.
+      case jumpToSubagentRequest([OpenCodeSession], OpenCodeToolLink)
       /// Titles for linked session IDs the family doesn't hold.
       case resolveSessionLinks([String])
       /// A linked session ID was tapped: open it on this server.

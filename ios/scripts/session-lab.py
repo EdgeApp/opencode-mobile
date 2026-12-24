@@ -218,6 +218,21 @@ LAB_AUTOCOMPLETE_FILES = [
 ]
 # `/lab/other-session`: other root sessions, for In-App Notices.
 OTHER_UPLOAD, OTHER_LOGIN = "ses_lab_other_upload", "ses_lab_other_login"
+OTHER_UPLOAD_REPLY = "msg_other_upload_reply"
+
+
+def other_question_form(identifier, call_id):
+    """A waiting question on the upload session, linked to its assistant message."""
+    return {
+        "id": identifier, "sessionID": OTHER_UPLOAD, "title": "Questions",
+        "metadata": {"kind": "question", "tool": {"messageID": OTHER_UPLOAD_REPLY, "id": call_id}},
+        "fields": [{
+            "key": "q0", "title": "Suite", "description": "Which upload suite should I run first?",
+            "type": "string", "custom": True,
+            "options": [{"value": "Unit", "label": "Unit", "description": "The fast callback tests"},
+                        {"value": "Integration", "label": "Integration", "description": "The full upload round trip"}],
+        }],
+    }
 OTHER_SESSIONS = ((OTHER_UPLOAD, "Upload tests"), (OTHER_LOGIN, "Fix login flow"))
 # `/lab/other-session {"action":"archived"}`: archived roots for the Inbox
 # Sidebar's Archived page, newest first, a day apart.
@@ -1538,6 +1553,10 @@ class Fixture(approvals.Fixture):
             # `/lab/other-session`: other root sessions in the drawer, their runs and requests.
             self.other_sessions = {}
             self.other_permissions = []
+            self.other_forms = []
+            self.other_requests_made = 0
+            self.other_inputs_made = 0
+            self.other_replies = []
             self.merging_active = False
             self.browsing_reply_rewrites = {}
             if checkpoint == "synthetic":
@@ -1652,6 +1671,10 @@ class Fixture(approvals.Fixture):
                 state.update(replay=self.replay_snapshot_info())
         if hasattr(self, "folder_reads"):
             state.update(folderReads=copy.deepcopy(self.folder_reads), folderFailures=self.folder_failures)
+        if hasattr(self, "other_replies"):
+            # What the app answered on the other sessions' requests, and what still waits.
+            state.update(otherReplies=copy.deepcopy(self.other_replies),
+                         otherPendingIDs=[request["id"] for request in self.other_forms + self.other_permissions])
         if hasattr(self, "report_sessions"):
             state.update(reportSessions=copy.deepcopy(self.report_sessions), reportPrompts=[
                 {key: value for key, value in prompt.items() if key != "message"} for prompt in self.report_prompts])
@@ -2493,8 +2516,8 @@ Check `OpenCode/SessionView.swift` alongside `ConfigPermissionV1` — **bold lea
                         rec["viewed"] = max(rec.get("viewed", 0), rec.get("idle", now))
                 self.push("session.execution.succeeded", {"sessionID": OTHER_UPLOAD})
                 return {"otherSessions": copy.deepcopy(self.other_sessions), "otherPermissions": copy.deepcopy(self.other_permissions)}
-        if action not in ("add", "input", "answer", "done") or set(body) - {"action", "ms", "title"}:
-            raise ValueError("Expected {action: add|input|answer|done, ms?, title?}")
+        if action not in ("add", "input", "question", "answer", "done") or set(body) - {"action", "ms", "title"}:
+            raise ValueError("Expected {action: add|input|question|answer|done, ms?, title?}")
         upload_title = body.get("title", OTHER_SESSIONS[0][1])
         if "title" in body and (action != "add" or type(upload_title) is not str or not upload_title):
             raise ValueError("Expected title: a non-empty string, with add")
@@ -2514,15 +2537,32 @@ Check `OpenCode/SessionView.swift` alongside `ConfigPermissionV1` — **bold lea
             elif identifier := next((i for i, _ in OTHER_SESSIONS if i not in self.other_sessions), None):
                 raise ValueError("Add the other sessions first")
             elif action == "input":
-                self.other_permissions = [{
-                    "id": "per_lab_other_upload", "sessionID": OTHER_UPLOAD, "action": "shell",
+                # Each ask adds one; the first keeps the id older tests know,
+                # and every later one is new, so none repeats a settled id.
+                identifier = "per_lab_other_upload" + (f"_{self.other_requests_made}" if self.other_inputs_made else "")
+                self.other_inputs_made += 1
+                self.other_requests_made += 1
+                self.other_permissions.append({
+                    "id": identifier, "sessionID": OTHER_UPLOAD, "action": "shell",
                     "resources": ["bun run upload-tests"], "metadata": {"description": "Upload the test results"},
-                }]
+                    "source": {"type": "tool", "messageID": OTHER_UPLOAD_REPLY, "id": f"call_other_upload_{self.other_requests_made}"},
+                })
                 self.other_sessions[OTHER_UPLOAD]["updated"] = now
-                self.push("permission.asked", {"sessionID": OTHER_UPLOAD, "id": "per_lab_other_upload"})
+                self.push("permission.asked", {"sessionID": OTHER_UPLOAD, "id": identifier})
+            elif action == "question":
+                self.other_requests_made += 1
+                identifier = f"frm_lab_other_upload_{self.other_requests_made}"
+                self.other_forms.append(other_question_form(identifier, f"call_other_upload_{self.other_requests_made}"))
+                self.other_sessions[OTHER_UPLOAD]["updated"] = now
+                self.push("form.created", {"form": copy.deepcopy(self.other_forms[-1])})
             elif action == "answer":
+                # Everything waiting settles, each with its own event.
+                for request in self.other_permissions:
+                    self.push("permission.replied", {"sessionID": OTHER_UPLOAD, "id": request["id"]})
+                for request in self.other_forms:
+                    self.push("form.replied", {"sessionID": OTHER_UPLOAD, "id": request["id"]})
                 self.other_permissions = []
-                self.push("permission.replied", {"sessionID": OTHER_UPLOAD, "id": "per_lab_other_upload"})
+                self.other_forms = []
             else:
                 record = self.other_sessions[OTHER_LOGIN]
                 record.update(running=True, updated=now)
@@ -2535,6 +2575,30 @@ Check `OpenCode/SessionView.swift` alongside `ConfigPermissionV1` — **bold lea
                         self.push("session.execution.succeeded", {"sessionID": OTHER_LOGIN})
                 threading.Timer(ms / 1000, finish).start()
             return {"otherSessions": copy.deepcopy(self.other_sessions), "otherPermissions": copy.deepcopy(self.other_permissions)}
+
+    def reply_other_request(self, method, path, body):
+        """Replies to the other session's questions and approvals: the request
+        leaves the served list and its settle event is pushed."""
+        match = re.fullmatch(r"/api/session/" + OTHER_UPLOAD + r"/(form|permission)/([^/]+?)(/reply)?", path)
+        if not match:
+            return None
+        kind, identifier, reply = match.groups()
+        if (method, kind, bool(reply)) not in (("POST", "form", True), ("DELETE", "form", False), ("POST", "permission", True)):
+            return 404, {"error": "Fixture does not accept this mutation"}
+        with self.condition:
+            table = self.other_forms if kind == "form" else self.other_permissions
+            index = next((i for i, request in enumerate(table) if request["id"] == identifier), None)
+            if index is None:
+                return 404, {"error": "Unknown request"}
+            if kind == "form" and reply and not (isinstance(body, dict) and isinstance(body.get("answer"), dict)):
+                return 422, {"error": "Expected {answer}"}
+            if kind == "permission" and not (isinstance(body, dict) and body.get("decision") in ("once", "always", "reject")):
+                return 422, {"error": "Expected {decision}"}
+            del table[index]
+            self.other_replies.append({"kind": kind, "id": identifier, "method": method, "body": copy.deepcopy(body)})
+            event = f"{kind}.replied" if reply else "form.cancelled"
+            self.push(event, {"sessionID": OTHER_UPLOAD, "id": identifier})
+            return 204, None
 
     def seed_archived(self, count):
         """`count` archived roots (`ses_lab_other_archived_N`), read, a day apart
@@ -2599,7 +2663,7 @@ Check `OpenCode/SessionView.swift` alongside `ConfigPermissionV1` — **bold lea
             return list(reversed(chronological))
         if identifier == OTHER_UPLOAD:
             return [
-                assistant("msg_other_upload_reply", " The progress callback races the completion handler, so the last update can land after the test finishes.\n\nI want to run the suite to confirm: `bun run upload-tests`."),
+                assistant(OTHER_UPLOAD_REPLY, " The progress callback races the completion handler, so the last update can land after the test finishes.\n\nI want to run the suite to confirm: `bun run upload-tests`."),
                 {"id": "msg_other_upload_user", "type": "user", "text": "Run the upload tests and fix whatever fails."},
             ]
         return [
@@ -2721,10 +2785,11 @@ Check `OpenCode/SessionView.swift` alongside `ConfigPermissionV1` — **bold lea
             if path in ("/api/permission/request", "/api/form") and self.gone_folder \
                     and query.get("location[directory]") == [self.gone_folder]:
                 return 200, {"data": []}
-            if path == "/api/permission/request" and self.other_permissions:
+            extra = self.other_permissions if path == "/api/permission/request" else self.other_forms if path == "/api/form" else None
+            if extra:
                 status, payload = self.get_base(path, query)
                 if status == 200:
-                    payload["data"] = payload["data"] + copy.deepcopy(self.other_permissions)
+                    payload["data"] = payload["data"] + copy.deepcopy(extra)
                 return status, payload
             if self.checkpoint == "replay":
                 return self.get_replay(path, query)
@@ -3800,6 +3865,9 @@ Check `OpenCode/SessionView.swift` alongside `ConfigPermissionV1` — **bold lea
         report = self.report_reply(method, path, body)
         if report is not None:
             return report
+        other = self.reply_other_request(method, path, body)
+        if other is not None:
+            return other
         if self.checkpoint == "replay":
             replayed = self.reply_replay(method, path, body, query)
             if replayed is not None:

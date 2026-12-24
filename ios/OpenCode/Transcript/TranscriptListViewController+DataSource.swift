@@ -306,6 +306,7 @@ extension TranscriptListViewController {
         TranscriptHistoryStatusView(
           isLoading: configuration.isLoadingEarlier,
           error: configuration.earlierHistoryError,
+          notice: configuration.historyNotice,
           retry: { [weak self] in self?.send(.showEarlierTapped) }
         )
       }
@@ -370,6 +371,7 @@ extension TranscriptListViewController {
     cell.layoutProbe.sessionID = configuration.sessionID
     cell.layoutProbe.rowKind = "status"
     cell.backgroundConfiguration = UIBackgroundConfiguration.clear()
+    TranscriptJumpTint.remove(from: cell)
     // A send flight hides its bubble's content; a reused cell shows its own.
     cell.contentView.alpha = 1
     // Nor does it keep another row's morph: a morph running on this cell
@@ -506,7 +508,8 @@ extension TranscriptListViewController {
       && configuration.earlierHistoryError == nil
       && !configuration.isDraft
       && (configuration.isLoading || configuration.showsEmptyState)
-    if !showsEmptyRow, configuration.hasEarlierItems || configuration.isLoadingEarlier || configuration.earlierHistoryError != nil {
+    if !showsEmptyRow, configuration.hasEarlierItems || configuration.isLoadingEarlier
+      || configuration.earlierHistoryError != nil || configuration.historyNotice != nil {
       items.append(.history)
     }
     if showsEmptyRow {

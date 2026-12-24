@@ -236,6 +236,34 @@ extension HomeFeature {
         guard state.topDetail?.session?.id != session.id else { return .none }
         state.pushSubagent(session)
         return cancelBackgroundTranscriptReads(&state, including: [session.id])
+      case let .jumpToSubagentRequest(line, link):
+        guard let session = line.last else { return .none }
+        // A Catch Up card swaps its family in place, then jumps there.
+        if state.catchUp != nil {
+          return .concatenate(
+            .send(.sessionDetail(.presented(.familyPicked(session.id)))),
+            .send(.sessionDetail(.presented(.jumpToRequest(link))))
+          )
+        }
+        // The stack goes back to the deepest screen of the session's line
+        // (the root, or a subagent under the top one), never pushing one
+        // again, then pushes the rest of the line over it, as tapping each
+        // in turn would: Back walks up the line.
+        var reads: Effect<Action> = .none
+        let depths = line.map { member -> Int? in
+          if state.sessionDetail?.session?.id == member.id { return 0 }
+          return state.subagentStack.firstIndex(where: { $0.session?.id == member.id }).map { $0 + 1 }
+        }
+        if let deepest = depths.lastIndex(where: { $0 != nil }), let depth = depths[deepest] {
+          state.popSubagents(toDepth: depth)
+          let rest = line[(deepest + 1)...]
+          for member in rest { state.pushSubagent(member) }
+          if !rest.isEmpty { reads = cancelBackgroundTranscriptReads(&state, including: Set(rest.map(\.id))) }
+        } else {
+          state.pushSubagent(session)
+          reads = cancelBackgroundTranscriptReads(&state, including: [session.id])
+        }
+        return .merge(reads, forwardToSession(state, sessionID: session.id, .jumpToRequest(link)))
       case let .resolveSessionLinks(ids):
         return resolveSessionLinks(ids, into: &state)
       case let .openSessionLink(id):
@@ -318,7 +346,11 @@ extension HomeFeature {
     _ action: SessionFeature.Action,
     where matching: (SessionFeature.State) -> Bool = { _ in true }
   ) -> Effect<Action> {
-    let pushed = forwardToSubagents(state, action, where: matching)
+    var pushed = forwardToSubagents(state, action, where: matching)
+    // The drawer's request sheet follows the server as an open screen does.
+    if let sheet = state.requestSheet, matching(sheet) {
+      pushed = .merge(pushed, .send(.requestSheet(.presented(action))))
+    }
     guard let detail = state.sessionDetail, matching(detail) else { return pushed }
     return .merge(.send(.sessionDetail(.presented(action))), pushed)
   }

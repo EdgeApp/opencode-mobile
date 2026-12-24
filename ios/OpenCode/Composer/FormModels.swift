@@ -153,6 +153,9 @@ nonisolated struct OpenCodeFormRequest: Equatable, Identifiable, Decodable, Send
   }
 
   var isQuestion: Bool { metadata?["kind"]?.string == "question" }
+  /// The tool call that asked, from `metadata.tool`, as the question tool
+  /// and Claude's native questions attach it.
+  var tool: OpenCodeToolLink? { OpenCodeToolLink(metadata: metadata?["tool"]) }
   var isGlobal: Bool { sessionID == "global" }
   var mcpServer: String? {
     metadata?["server"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty
