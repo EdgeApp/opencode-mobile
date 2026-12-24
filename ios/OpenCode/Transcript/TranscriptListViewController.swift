@@ -231,8 +231,11 @@ final class TranscriptListViewController: UIViewController, UICollectionViewDele
   var collectionView: UICollectionView!
   /// Seeded at creation: the request counter outlives a swapped-in session.
   var lastJumpRequest = 0
-  /// The last Jump to question this list ran (`TranscriptJumpTarget.token`).
+  /// The last Jump to question this list ran (`TranscriptJumpTarget.token`)
+  /// and the session it ran in: each session's screen numbers its jumps
+  /// from 1, and this list outlives a swapped-in session.
   var lastJumpTargetToken: Int?
+  var lastJumpTargetSessionID: String?
   /// The one display link for transcript motion: the follower (every
   /// animated move to the live bottom: jump to latest, a pill growing above
   /// the composer, rows arriving while following; see `springToBottom`) and
@@ -830,8 +833,9 @@ final class TranscriptListViewController: UIViewController, UICollectionViewDele
       lastJumpRequest = jumpRequest
       jumpToLatest(.jumpToLatestTapped, fromBrowsing: wasBrowsingBeforeApply)
     }
-    if let jumpTarget, jumpTarget.token != lastJumpTargetToken {
+    if let jumpTarget, jumpTarget.token != lastJumpTargetToken || newConfiguration.sessionID != lastJumpTargetSessionID {
       lastJumpTargetToken = jumpTarget.token
+      lastJumpTargetSessionID = newConfiguration.sessionID
       jump(to: jumpTarget)
     } else if visit.pendingJumpTarget != nil, !sessionChanged {
       retryPendingJump()

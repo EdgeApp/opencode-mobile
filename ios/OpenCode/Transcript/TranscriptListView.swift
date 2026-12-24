@@ -199,6 +199,7 @@ struct TranscriptListView: UIViewControllerRepresentable {
     controller.lastJumpRequest = jumpRequest
     // A target set before this list existed was for the one it replaced.
     controller.lastJumpTargetToken = jumpTarget?.token
+    controller.lastJumpTargetSessionID = configuration.sessionID
     controller.onOpenFile = onOpenFile
     return controller
   }

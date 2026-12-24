@@ -239,4 +239,22 @@ struct TranscriptJumpToRequestTests {
     await settle()
     #expect(h.controller.visit.pendingJumpTarget == nil)
   }
+
+  /// Each session's screen numbers its jumps from 1, and the list outlives
+  /// a swapped-in session: the next session's first jump still runs.
+  @Test func theFirstJumpAfterASessionChangeRuns() async throws {
+    let base = Array(items().prefix(4))
+    let h = try harness(base, reduceMotion: true)
+    defer { h.window.isHidden = true }
+    h.controller.update(
+      configuration: h.configuration, composerHeight: 80, top: .init(), reduceMotion: true, jumpRequest: 0,
+      jumpTarget: target("msg_ask", "call_q")
+    )
+    #expect(h.controller.visit.pendingJumpTarget != nil)
+    var next = h.configuration
+    next.sessionID = "ses_next"
+    h.controller.update(configuration: next, composerHeight: 80, top: .init(), reduceMotion: true, jumpRequest: 0, jumpTarget: target("msg_ask", "call_q"))
+    #expect(h.controller.visit.pendingJumpTarget != nil, "token 1 again, but in another session: it jumps")
+    #expect(h.controller.lastJumpTargetSessionID == "ses_next")
+  }
 }
