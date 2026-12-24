@@ -271,10 +271,10 @@ struct RequestSheetFeatureTests {
     await store.send(.answerTapped(open.id))
     #expect(store.state.requestSheet == nil, "its own dock already shows the question")
     #expect(store.state.drawerCloseRequests == 1)
-    #expect(store.state.unfoldsDockOnDrawerClose)
+    #expect(store.state.unfoldsDockOnDrawerClose == open.id)
     await store.send(.sessionDrawerArrived(isOpen: false))
     await store.receive(\.sessionDetail.presented.requestDock.unfoldRequested)
-    #expect(!store.state.unfoldsDockOnDrawerClose)
+    #expect(store.state.unfoldsDockOnDrawerClose == nil)
     #expect(store.state.sessionDetail?.requestDock.unfoldRequests == 1)
     // The drawer closing on its own unfolds nothing more.
     await store.send(.sessionDrawerArrived(isOpen: false))
@@ -291,10 +291,27 @@ struct RequestSheetFeatureTests {
     await store.send(.answerTapped(open.id))
     #expect(store.state.subagentStack.isEmpty, "the session's own screen is on top")
     #expect(store.state.topDetail?.session?.id == open.id)
-    #expect(store.state.unfoldsDockOnDrawerClose)
+    #expect(store.state.unfoldsDockOnDrawerClose == open.id)
     await store.send(.sessionDrawerArrived(isOpen: false))
     await store.receive(\.sessionDetail.presented.requestDock.unfoldRequested)
     #expect(store.state.sessionDetail?.requestDock.unfoldRequests == 1)
+  }
+
+  /// Another session picked before the drawer shut: the unfold was for the
+  /// session whose dot was tapped, so the one now open stays as it was.
+  @Test func theUnfoldIsOnlyForTheSessionWhoseDotWasTapped() async {
+    var state = home()
+    state.sessionDetail?.formRequests = [question(session: open.id)]
+    state.sessionDetail?.beginAnswering()
+    let store = makeStore(state)
+    await store.send(.answerTapped(open.id))
+    await store.send(.sessionTapped(upload.id))
+    #expect(store.state.sessionDetail?.session?.id == upload.id)
+    await store.send(.sessionDrawerArrived(isOpen: false))
+    await store.skipReceivedActions(strict: false)
+    #expect(store.state.unfoldsDockOnDrawerClose == nil)
+    #expect(store.state.sessionDetail?.requestDock.unfoldRequests == 0)
+    await store.skipInFlightEffects(strict: false)
   }
 
   @Test func withTheDrawerClosedTheOpenSessionsAnswerUnfoldsAtOnce() async {
@@ -318,6 +335,22 @@ struct RequestSheetFeatureTests {
     #expect(store.state.drawerCloseRequests == 1, "the chat comes forward from under the drawer")
     #expect(store.state.pendingRequestJump == nil)
     #expect(jumps.value == ["detail"])
+    await store.skipInFlightEffects(strict: false)
+  }
+
+  /// A subagent's request whose chain the sheet's family read doesn't hold:
+  /// the sheet stays up, rather than closing on nothing.
+  @Test func aJumpThatCantBeMadeLeavesTheSheetUp() async {
+    let jumps = LockIsolated<[String]>([])
+    let store = makeStore(home(forms: [question(session: "ses_unlisted_child")]), jumps: jumps)
+    await store.send(.answerTapped(upload.id))
+    await store.send(.requestSheet(.presented(.requestSheetJumpTapped(requestID: "frm_suite"))))
+    await store.skipReceivedActions(strict: false)
+    #expect(store.state.requestSheet != nil)
+    #expect(store.state.pendingRequestJump == nil)
+    #expect(store.state.drawerCloseRequests == 0)
+    #expect(store.state.sessionDetail?.session?.id == open.id)
+    #expect(jumps.value.isEmpty)
     await store.skipInFlightEffects(strict: false)
   }
 
@@ -407,17 +440,6 @@ struct RequestSheetFeatureTests {
     await store.send(.requestSheet(.presented(.requestSheetJumpTapped(requestID: "per_gone"))))
     #expect(store.state.requestSheet != nil)
     #expect(store.state.sessionDetail?.session?.id == open.id)
-    await store.skipInFlightEffects(strict: false)
-  }
-
-  @Test func aSubagentTheFamilyNeverListedJumpsNowhere() async {
-    let store = makeStore(home(forms: [question(session: "ses_missing")]))
-    await store.send(.answerTapped(upload.id))
-    await store.send(.requestSheet(.presented(.requestSheetJumpTapped(requestID: "frm_suite"))))
-    await store.skipReceivedActions(strict: false)
-    #expect(store.state.requestSheet == nil)
-    #expect(store.state.sessionDetail?.session?.id == open.id, "nothing to open")
-    #expect(store.state.pendingRequestJump == nil, "another session's tap never takes it")
     await store.skipInFlightEffects(strict: false)
   }
 

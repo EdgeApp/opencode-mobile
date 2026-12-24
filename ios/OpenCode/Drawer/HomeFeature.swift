@@ -366,8 +366,9 @@ struct HomeFeature {
     /// however the last one cleared.
     var requestSheetShowedRequest = false
     /// Answer on the open session's row closed the drawer; once it's shut
-    /// the docked question folded to its bar opens (`sessionDrawerArrived`).
-    var unfoldsDockOnDrawerClose = false
+    /// the docked question folded to its bar opens (`sessionDrawerArrived`),
+    /// in that session only.
+    var unfoldsDockOnDrawerClose: String?
     /// A subagent waiting for its parent to open under it (`sessionTapped`).
     var pendingSubagentPush: OpenCodeSession?
     /// Subagents pushed over `sessionDetail`, bottom first. Each is a screen

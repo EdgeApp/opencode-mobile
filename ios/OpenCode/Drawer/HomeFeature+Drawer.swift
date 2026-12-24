@@ -15,8 +15,11 @@ extension HomeFeature {
         state.serverSwitchNote = nil
         // Answer on the open session's row: its folded question opens now
         // the drawer is out of the way.
-        guard state.unfoldsDockOnDrawerClose else { return .none }
-        state.unfoldsDockOnDrawerClose = false
+        guard let unfolds = state.unfoldsDockOnDrawerClose else { return .none }
+        state.unfoldsDockOnDrawerClose = nil
+        // Another session picked while the drawer was out: its questions
+        // stay as the reader left them.
+        guard state.topDetail?.session?.id == unfolds else { return .none }
         return .send(.sessionDetail(.presented(.requestDock(.unfoldRequested))))
       }
       // The reader is about to choose a session: read the likeliest ones
@@ -698,7 +701,7 @@ extension HomeFeature {
       guard state.isDrawerOpen else {
         return .send(.sessionDetail(.presented(.requestDock(.unfoldRequested))))
       }
-      state.unfoldsDockOnDrawerClose = true
+      state.unfoldsDockOnDrawerClose = sessionID
       state.drawerCloseRequests += 1
       return .none
     }
@@ -710,6 +713,9 @@ extension HomeFeature {
 
   /// The sheet's Jump to question: the sheet goes, the request's own
   /// session opens (a subagent's too), and the link waits for its screen.
+  /// The way there is worked out first: a jump that can't be made (its
+  /// subagent's chain isn't in the family read yet, or its root isn't
+  /// listed) leaves the sheet up, rather than closing on nothing.
   func jumpFromRequestSheet(_ state: inout State, requestID: String) -> Effect<Action> {
     guard let sheet = state.requestSheet, let root = sheet.session else { return .none }
     let owner: String
@@ -724,7 +730,6 @@ extension HomeFeature {
       return .none
     }
     guard let link else { return .none }
-    state.closeRequestSheet()
     // Home lists a page of roots, and only roots are its drawer's rows and
     // its attention's roots: a subagent comes from the sheet's family read
     // and is pushed over the root, through any subagents between them,
@@ -742,6 +747,10 @@ extension HomeFeature {
       }
       guard parentID == root.id else { return .none }
     }
+    // The session that opens (the owner, or the root the chain is pushed
+    // over) is one of Home's rows, or `sessionTapped` opens nothing.
+    guard state.sessions.contains(where: { $0.id == (chain.isEmpty ? owner : root.id) }) else { return .none }
+    state.closeRequestSheet()
     state.pendingRequestJump = PendingRequestJump(sessionID: owner, link: link)
     // The session comes forward from under the drawer, as a row tap brings it.
     if state.isDrawerOpen { state.drawerCloseRequests += 1 }
