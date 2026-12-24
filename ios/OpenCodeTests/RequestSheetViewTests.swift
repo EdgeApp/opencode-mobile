@@ -157,7 +157,10 @@ struct RequestSheetViewTests {
 
   @Test func aQuestionsRowDismissesOrSendsWithItsWords() {
     let sent = LockIsolated<[SessionFeature.Action]>([])
-    let store = recording(sheet(forms: [suite], draft: "Run both"), into: sent)
+    var state = sheet(forms: [suite], draft: "Run both")
+    // As typing in the field does (`binding(\.draft)`).
+    state.applyBarEdit()
+    let store = recording(state, into: sent)
     let bar = RequestAnswerBar(store: store)
     #expect(bar.controls == [.dismiss, .send])
     #expect(bar.placeholder == "Answer in your own words")

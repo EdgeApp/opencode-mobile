@@ -441,8 +441,9 @@ struct RequestSheetFeatureTests {
     #expect(store.state.requestSheet?.requestsConnectionIsAvailable == false)
     reads.setValue([])
     await store.send(.snapshotRefreshed(.init(projects: [], sessions: [open, upload], activeSessionIDs: [])))
-    await store.skipReceivedActions(strict: false)
+    await store.receive(\.requestSheet.presented.requestsConnectionChanged)
     #expect(store.state.requestSheet?.requestsConnectionIsAvailable == true, "Home tells the sheet the server is back")
+    await store.skipReceivedActions(strict: false)
     #expect(reads.value.contains { $0.hasPrefix("requests:") }, "and it reads its requests then")
     await store.skipInFlightEffects(strict: false)
   }

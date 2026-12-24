@@ -756,7 +756,7 @@ extension HomeFeature {
     }
     state.popSubagents(toDepth: 0, now: now)
     for session in chain { state.pushSubagent(session, now: now) }
-    let reads = cancelBackgroundTranscriptReads(&state, including: chain.map(\.id))
+    let reads = cancelBackgroundTranscriptReads(&state, including: Set(chain.map(\.id)))
     return .merge(open, reads, releaseRequestJump(&state))
   }
 
