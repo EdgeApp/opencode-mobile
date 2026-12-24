@@ -239,6 +239,11 @@ struct RequestSheetViewTests {
     #expect(RequestSheetView.phase(answering: true, dockRequestID: nil, loadError: nil) == .loading)
   }
 
+  @Test func aReplyOnItsWayHoldsTheSheetOpen() {
+    #expect(!RequestSheetView.holdsOpen(respondingRequestIDs: []))
+    #expect(RequestSheetView.holdsOpen(respondingRequestIDs: ["frm_suite"]), "leaving would cancel the reply")
+  }
+
   @Test func jumpIsOfferedOnlyWhereTheRequestWasAsked() {
     #expect(RequestSheetView.jumpLabel(sheet(forms: [suite]).requestDock) == "Jump to question")
     #expect(RequestSheetView.jumpLabel(sheet(permissions: [shell(sourced: true)]).requestDock) == "Jump to request")

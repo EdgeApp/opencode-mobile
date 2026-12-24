@@ -46,8 +46,15 @@ struct RequestSheetView: View {
     Self.phase(answering: store.isAnsweringRequest, dockRequestID: store.dockRequestID, loadError: store.requestLoadError)
   }
 
+  /// A reply is on its way: it runs in this sheet's session, which leaving
+  /// would cancel, so Close, Jump and the swipe down wait for it.
+  static func holdsOpen(respondingRequestIDs: Set<String>) -> Bool {
+    !respondingRequestIDs.isEmpty
+  }
+
   var body: some View {
     let phase = phase
+    let holdsOpen = Self.holdsOpen(respondingRequestIDs: store.respondingRequestIDs)
     NavigationStack {
       ScrollView {
         content(phase)
@@ -69,6 +76,7 @@ struct RequestSheetView: View {
           Button(action: onClose) {
             Image(systemName: "xmark")
           }
+          .disabled(holdsOpen)
           .accessibilityLabel("Close")
           .accessibilityIdentifier("request-sheet-close")
         }
@@ -77,6 +85,7 @@ struct RequestSheetView: View {
             Button { store.send(.requestSheetJumpTapped(requestID: id)) } label: {
               Image(systemName: "arrow.up.to.line")
             }
+            .disabled(holdsOpen)
             .accessibilityLabel(label)
             .accessibilityIdentifier("request-sheet-jump")
           }
@@ -91,6 +100,7 @@ struct RequestSheetView: View {
     .presentationBackground(Color(.systemBackground))
     .presentationContentInteraction(.scrolls)
     .presentationDragIndicator(.visible)
+    .interactiveDismissDisabled(holdsOpen)
     .onAppear {
       // Once per presentation: the family and its requests, read once.
       guard !appeared else { return }
