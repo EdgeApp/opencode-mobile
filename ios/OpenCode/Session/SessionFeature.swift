@@ -831,9 +831,10 @@ struct SessionFeature {
       case openSession(OpenCodeSession, toolID: String? = nil)
       /// Push a subagent of this session's family over this screen.
       case openSubagent(OpenCodeSession)
-      /// The dock's Jump on a subagent's request: push that subagent and
-      /// jump in its transcript, where the request was asked.
-      case jumpToSubagentRequest(OpenCodeSession, OpenCodeToolLink)
+      /// The dock's Jump on a subagent's request: open that subagent, the
+      /// last of its family line from the root down, and jump in its
+      /// transcript, where the request was asked.
+      case jumpToSubagentRequest([OpenCodeSession], OpenCodeToolLink)
       /// Titles for linked session IDs the family doesn't hold.
       case resolveSessionLinks([String])
       /// A linked session ID was tapped: open it on this server.

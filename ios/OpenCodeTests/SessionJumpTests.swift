@@ -274,7 +274,7 @@ struct SessionJumpTests {
     let home = homeWithChildPushed()
     let top = try #require(home.subagentStack.ids.last)
     let store = homeStore(home)
-    await store.send(.subagentStack(.element(id: top, action: .delegate(.jumpToSubagentRequest(session, asking)))))
+    await store.send(.subagentStack(.element(id: top, action: .delegate(.jumpToSubagentRequest([session], asking)))))
     await store.skipReceivedActions(strict: false)
     #expect(store.state.subagentStack.isEmpty, "back to the root, not root → child → root")
     #expect(store.state.topDetail?.session?.id == session.id)
@@ -288,11 +288,59 @@ struct SessionJumpTests {
     let top = try #require(home.subagentStack.ids.last)
     let sibling = OpenCodeSession(id: "ses_sibling", title: "Sibling", projectID: "p", directory: "/p", updatedAt: .distantPast, parentID: session.id)
     let store = homeStore(home)
-    await store.send(.subagentStack(.element(id: top, action: .delegate(.jumpToSubagentRequest(sibling, asking)))))
+    await store.send(.subagentStack(.element(id: top, action: .delegate(.jumpToSubagentRequest([session, sibling], asking)))))
     await store.skipReceivedActions(strict: false)
     #expect(store.state.subagentStack.map(\.session?.id) == [sibling.id])
     #expect(store.state.subagentStack.last?.pendingJump == asking)
     await store.skipInFlightEffects(strict: false)
+  }
+
+  /// A grandchild's request opens its whole line: its parent goes in under
+  /// it, so Back walks up to the root, from the root's screen or a sibling's.
+  @Test func jumpToAGrandchildsRequestPushesItsParentUnderIt() async throws {
+    let child = OpenCodeSession(id: "ses_child", title: "Child", projectID: "p", directory: "/p", updatedAt: .distantPast, parentID: session.id)
+    let grandchild = OpenCodeSession(id: "ses_grandchild", title: "Grandchild", projectID: "p", directory: "/p", updatedAt: .distantPast, parentID: child.id)
+    let line = [session, child, grandchild]
+
+    var root = HomeFeature.State(server: server, snapshot: .init(projects: [], sessions: [session], activeSessionIDs: []))
+    root.sessionDetail = root.makeDetail(for: session, cachedItems: [])
+    var store = homeStore(root)
+    await store.send(.sessionDetail(.presented(.delegate(.jumpToSubagentRequest(line, asking)))))
+    await store.skipReceivedActions(strict: false)
+    #expect(store.state.subagentStack.map(\.session?.id) == [child.id, grandchild.id])
+    #expect(store.state.subagentStack.last?.pendingJump == asking)
+    await store.skipInFlightEffects(strict: false)
+
+    var sibling = HomeFeature.State(server: server, snapshot: .init(projects: [], sessions: [session], activeSessionIDs: []))
+    sibling.sessionDetail = sibling.makeDetail(for: session, cachedItems: [])
+    sibling.pushSubagent(OpenCodeSession(id: "ses_sibling", title: "Sibling", projectID: "p", directory: "/p", updatedAt: .distantPast, parentID: session.id))
+    let top = try #require(sibling.subagentStack.ids.last)
+    store = homeStore(sibling)
+    await store.send(.subagentStack(.element(id: top, action: .delegate(.jumpToSubagentRequest(line, asking)))))
+    await store.skipReceivedActions(strict: false)
+    #expect(store.state.subagentStack.map(\.session?.id) == [child.id, grandchild.id], "the sibling leaves; the parent goes in")
+    await store.skipInFlightEffects(strict: false)
+  }
+
+  /// The dock hands Home the grandchild's line once the family read holds it.
+  @Test func aGrandchildsDockedRequestJumpsThroughItsParent() async throws {
+    let child = OpenCodeSession(id: "ses_child", title: "Child", projectID: "p", directory: "/p", updatedAt: .distantPast, parentID: session.id)
+    let grandchild = OpenCodeSession(id: "ses_grandchild", title: "Grandchild", projectID: "p", directory: "/p", updatedAt: .distantPast, parentID: child.id)
+    var initial = state([reply("msg_other")])
+    initial.familySessions = [session, grandchild]
+    initial.permissionRequests = [{
+      var request = OpenCodePermissionRequest(id: "per_grandchild", sessionID: grandchild.id, action: "shell", resources: ["ls"], save: [])
+      request.source = .init(messageID: "msg_ask", id: "call_ask")
+      return request
+    }()]
+    initial.beginAnswering()
+    #expect(initial.routedJumpLink(for: "per_grandchild") == nil, "its parent isn't read yet")
+    initial.familySessions = [session, child, grandchild]
+    #expect(initial.familyLine(to: grandchild.id)?.map(\.id) == [session.id, child.id, grandchild.id])
+    let store = TestStore(initialState: initial) { SessionFeature() }
+    store.exhaustivity = .off(showSkippedAssertions: false)
+    await store.send(.requestDock(.jumpTapped("per_grandchild")))
+    await store.receive(\.delegate.jumpToSubagentRequest)
   }
 
   @Test func pickingAnotherFamilyMemberDropsAHeldJump() async {
