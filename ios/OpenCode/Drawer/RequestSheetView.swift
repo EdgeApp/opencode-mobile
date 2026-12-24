@@ -34,6 +34,14 @@ struct RequestSheetView: View {
     return dock.formRequests.contains { $0.id == id && $0.isQuestion } ? "Jump to question" : "Jump to request"
   }
 
+  /// The review sheet the dock's Review asks for (`activePicker == .requests`).
+  var reviewIsPresented: Binding<Bool> {
+    Binding(
+      get: { store.activePicker == .requests },
+      set: { shown in if !shown, store.activePicker == .requests { store.activePicker = nil } }
+    )
+  }
+
   private var phase: Phase {
     Self.phase(answering: store.isAnsweringRequest, dockRequestID: store.dockRequestID, loadError: store.requestLoadError)
   }
@@ -76,6 +84,9 @@ struct RequestSheetView: View {
       }
     }
     .font(.body)
+    // Review on a form too large for the dock: its fields in the review
+    // sheet, as the session screen shows them, over this one.
+    .sheet(isPresented: reviewIsPresented) { RequestReviewView(store: store) }
     .presentationDetents([.medium, .large], selection: $detent)
     .presentationBackground(Color(.systemBackground))
     .presentationContentInteraction(.scrolls)

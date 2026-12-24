@@ -254,6 +254,15 @@ struct RequestSheetViewTests {
     render(RequestSheetView(store: recording(sheet(permissions: [shell(sourced: true)]), into: .init([]))) {})
   }
 
+  @Test func reviewOnATooLargeFormPresentsTheReviewSheetOverTheSheet() {
+    var state = sheet(forms: [suite])
+    #expect(!RequestSheetView(store: recording(state, into: .init([]))) {}.reviewIsPresented.wrappedValue)
+    state.activePicker = .requests
+    let view = RequestSheetView(store: recording(state, into: .init([]))) {}
+    #expect(view.reviewIsPresented.wrappedValue, "the dock's Review shows the form's fields")
+    render(view)
+  }
+
   @Test func theDockUnfoldsAFoldedQuestionWhenAsked() {
     var state = sheet(forms: [suite])
     state.requestDock.collapsedRequestIDs = ["frm_suite"]
