@@ -200,6 +200,22 @@ struct SessionJumpTests {
     #expect(store.state.requestJump == nil)
   }
 
+  @Test func pickingAnotherFamilyMemberDropsAHeldJump() async {
+    let child = OpenCodeSession(id: "ses_child", title: "Child", projectID: "p", directory: "/p", updatedAt: .distantPast, parentID: session.id)
+    var initial = state(replies("old_", 3), fresh: false)
+    initial.familySessions = [session, child]
+    initial.pendingJump = asking
+    initial.requestJump = RequestJumpSearch(link: asking, pages: 2)
+    initial.transcriptJumpTarget = target(3, itemID: "old_0-text-0", messageID: "old_0")
+    let store = TestStore(initialState: initial) { SessionFeature() }
+    store.exhaustivity = .off(showSkippedAssertions: false)
+    await store.send(.familyPicked(child.id))
+    #expect(store.state.pendingJump == nil)
+    #expect(store.state.requestJump == nil)
+    #expect(store.state.transcriptJumpTarget == nil)
+    await store.skipInFlightEffects(strict: false)
+  }
+
   @Test func anOpenScreenJumpsAtOnce() async {
     let store = TestStore(initialState: state([reply("msg_ask")])) { SessionFeature() }
     await store.send(.jumpToRequest(asking)) {
