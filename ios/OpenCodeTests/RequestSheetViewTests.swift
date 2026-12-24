@@ -263,9 +263,10 @@ struct RequestSheetViewTests {
     #expect(state.routedJumpLink(for: request.id) == nil)
     state.familySessions = [session, grandchild]
     #expect(RequestSheetView.jumpLabel(state) == nil, "its parent isn't read yet")
-    #expect(state.routedJumpLink(for: request.id) != nil, "the dock pushes it over whatever is open")
+    #expect(state.routedJumpLink(for: request.id) == nil, "nor for the dock, which opens its parent under it")
     state.familySessions = [session, child, grandchild]
     #expect(RequestSheetView.jumpLabel(state) == "Jump to request")
+    #expect(state.routedJumpLink(for: request.id) != nil)
   }
 
   @Test func theSheetRendersEachPhase() {
