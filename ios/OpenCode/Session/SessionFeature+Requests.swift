@@ -31,9 +31,12 @@ extension SessionFeature {
   static let requestJumpNotFound = "Couldn’t find the question’s message"
 
   /// The visit's first newest-page read landed (or failed): a jump held for
-  /// it runs now. A failed read resolves against the rows already loaded.
+  /// it runs now. A failed read lands it only when the rows already loaded
+  /// show its message; otherwise it waits for the next read that lands,
+  /// and only the load error shows (nothing was searched yet).
   func resolvePendingJump(_ state: inout State, paging: Bool = true) -> Effect<Action> {
     guard let link = state.pendingJump else { return .none }
+    if !paging, !state.visibleItems.contains(where: MessageRows(link.messageID).contains) { return .none }
     state.pendingJump = nil
     return runRequestJump(&state, RequestJumpSearch(link: link), paging: paging)
   }
@@ -47,13 +50,20 @@ extension SessionFeature {
   /// Lands on the message when the window shows it; otherwise pages back
   /// with Show Earlier until it does, `requestJumpPageLimit` times at most,
   /// then lands on the earliest row with the error line. With nothing
-  /// earlier and no match it lands on the newest row.
+  /// earlier and no match it lands on the newest row. A page that never
+  /// reached the server holds the search for the reconnect's retry.
   func runRequestJump(_ state: inout State, _ search: RequestJumpSearch, paging: Bool = true) -> Effect<Action> {
     let rows = MessageRows(search.link.messageID)
     let visible = state.visibleItems
     if visible.contains(where: rows.contains) {
       state.requestJump = nil
       state.requestTranscriptJump(itemID: search.link.itemID, messageID: search.link.messageID)
+      return .none
+    }
+    if paging, state.earlierHistoryRetriesOnReconnect {
+      // Offline: not "not found". The reconnect pages again, and that page
+      // carries the search on (`continueRequestJump`).
+      state.requestJump = search
       return .none
     }
     let canPage = paging && state.hasEarlierItems && state.earlierHistoryError == nil && state.session != nil
@@ -64,9 +74,9 @@ extension SessionFeature {
       return .send(.showEarlierTapped)
     }
     state.requestJump = nil
-    if !paging || canPage || state.earlierHistoryError != nil {
+    if canPage || state.earlierHistoryError != nil {
       // Not found where it could still be: the earliest row, and the error line.
-      if paging, let first = visible.first {
+      if let first = visible.first {
         state.requestTranscriptJump(itemID: first.id, messageID: Self.messageID(for: first))
       }
       state.earlierHistoryError = state.earlierHistoryError ?? Self.requestJumpNotFound

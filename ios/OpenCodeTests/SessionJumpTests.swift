@@ -169,17 +169,35 @@ struct SessionJumpTests {
     #expect(store.state.transcriptJumpTarget?.itemID == "msg_ask-tool-call_ask")
     #expect(store.state.earlierHistoryError == nil)
 
-    // It isn't: the error line, no paging, no jump.
+    // It isn't: nothing was searched, so no "not found"; the jump waits
+    // for the next read that lands.
     var missing = state(replies("old_", 2), fresh: false)
     missing.refresh = .init(id: 1, reason: .open)
     store = TestStore(initialState: missing) { SessionFeature() }
     store.exhaustivity = .off(showSkippedAssertions: false)
     await store.send(.jumpToRequest(asking))
     await store.send(.refreshResponse(sessionID: session.id, requestID: 1, .failure(OpenCodeClientError(message: "offline"))))
-    #expect(store.state.pendingJump == nil)
+    #expect(store.state.pendingJump == asking)
     #expect(store.state.transcriptJumpTarget == nil)
     #expect(store.state.requestJump == nil)
-    #expect(store.state.earlierHistoryError == SessionFeature.requestJumpNotFound)
+    #expect(store.state.earlierHistoryError == nil, "top-edge paging and its Retry stay as they were")
+  }
+
+  @Test func anOfflinePageHoldsTheSearchForTheReconnect() async {
+    let store = TestStore(initialState: state(replies("new_", 3))) { SessionFeature() } withDependencies: {
+      $0.openCodeClient.historyPage = { _, _, _ throws(OpenCodeClientError) in
+        throw OpenCodeClientError(message: "unreachable")
+      }
+    }
+    store.exhaustivity = .off(showSkippedAssertions: false)
+    await store.send(.jumpToRequest(asking))
+    await store.skipReceivedActions(strict: false)
+    await store.finish()
+    #expect(store.state.earlierHistoryRetriesOnReconnect)
+    #expect(store.state.requestJump?.link == asking, "kept for the reconnect, not ten failing reads")
+    #expect(store.state.requestJump?.pages == 1)
+    #expect(store.state.earlierHistoryError == nil, "offline is not \"not found\"")
+    #expect(store.state.transcriptJumpTarget == nil)
   }
 
   @Test func aSubagentsDockedRequestJumpsInTheSubagent() async throws {
