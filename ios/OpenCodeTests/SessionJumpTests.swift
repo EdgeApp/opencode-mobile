@@ -225,13 +225,13 @@ struct SessionJumpTests {
     initial.pendingJump = asking
     initial.requestJump = RequestJumpSearch(link: asking, pages: 2)
     initial.transcriptJumpTarget = target(3, itemID: "old_0-text-0", messageID: "old_0")
-    let store = TestStore(initialState: initial) { SessionFeature() }
-    store.exhaustivity = .off(showSkippedAssertions: false)
-    await store.send(.familyPicked(child.id))
-    #expect(store.state.pendingJump == nil)
-    #expect(store.state.requestJump == nil)
-    #expect(store.state.transcriptJumpTarget == nil)
-    await store.skipInFlightEffects(strict: false)
+    // The reduce alone: the reads it starts aren't what this is about.
+    var picked = initial
+    _ = SessionFeature().reduce(into: &picked, action: .familyPicked(child.id))
+    #expect(picked.session?.id == child.id)
+    #expect(picked.pendingJump == nil)
+    #expect(picked.requestJump == nil)
+    #expect(picked.transcriptJumpTarget == nil)
   }
 
   @Test func anOpenScreenJumpsAtOnce() async {
