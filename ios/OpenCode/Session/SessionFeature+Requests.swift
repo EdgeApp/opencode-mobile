@@ -222,6 +222,15 @@ extension SessionFeature {
 
     case let .requestDock(.jumpTapped(id)):
       guard let link = state.requestDock.jumpLink(for: id) else { return .none }
+      // A subagent's request, docked in its family: it was asked in that
+      // subagent's transcript, so Home opens it there with the jump.
+      let owner = state.permissionRequests.first(where: { $0.id == id })?.sessionID
+        ?? state.formRequests.first(where: { $0.id == id })?.sessionID
+      if let owner, owner != "global", owner != state.session?.id {
+        guard let session = state.familySessions.first(where: { $0.id == owner }) else { return .none }
+        state.activePicker = nil
+        return .send(.delegate(.jumpToSubagentRequest(session, link)))
+      }
       return .send(.jumpToRequest(link))
 
     case let .jumpToRequest(link):

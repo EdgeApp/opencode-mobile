@@ -182,6 +182,24 @@ struct SessionJumpTests {
     #expect(store.state.earlierHistoryError == SessionFeature.requestJumpNotFound)
   }
 
+  @Test func aSubagentsDockedRequestJumpsInTheSubagent() async throws {
+    let child = OpenCodeSession(id: "ses_child", title: "Child", projectID: "p", directory: "/p", updatedAt: .distantPast, parentID: session.id)
+    var initial = state([reply("msg_other")])
+    initial.familySessions = [session, child]
+    initial.permissionRequests = [{
+      var request = OpenCodePermissionRequest(id: "per_child", sessionID: child.id, action: "shell", resources: ["ls"], save: [])
+      request.source = .init(messageID: "msg_ask", id: "call_ask")
+      return request
+    }()]
+    initial.beginAnswering()
+    let store = TestStore(initialState: initial) { SessionFeature() }
+    store.exhaustivity = .off(showSkippedAssertions: false)
+    await store.send(.requestDock(.jumpTapped("per_child")))
+    await store.receive(\.delegate.jumpToSubagentRequest)
+    #expect(store.state.transcriptJumpTarget == nil, "this screen's history is never paged for it")
+    #expect(store.state.requestJump == nil)
+  }
+
   @Test func anOpenScreenJumpsAtOnce() async {
     let store = TestStore(initialState: state([reply("msg_ask")])) { SessionFeature() }
     await store.send(.jumpToRequest(asking)) {
