@@ -842,7 +842,10 @@ final class TranscriptListViewController: UIViewController, UICollectionViewDele
       lastJumpRequest = jumpRequest
       jumpToLatest(.jumpToLatestTapped, fromBrowsing: wasBrowsingBeforeApply)
     }
-    if let jumpTarget, jumpTarget.token != lastJumpTargetToken || newConfiguration.sessionID != lastJumpTargetSessionID {
+    // The bridge follows the store a step behind a session swap, so it can
+    // still hold the last session's target: only this session's runs.
+    if let jumpTarget, jumpTarget.sessionID == newConfiguration.sessionID,
+       jumpTarget.token != lastJumpTargetToken || newConfiguration.sessionID != lastJumpTargetSessionID {
       lastJumpTargetToken = jumpTarget.token
       lastJumpTargetSessionID = newConfiguration.sessionID
       jump(to: jumpTarget)

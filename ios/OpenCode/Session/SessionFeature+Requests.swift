@@ -20,7 +20,9 @@ nonisolated struct RequestJumpSearch: Equatable, Sendable {
 extension SessionFeature.State {
   /// Asks the transcript to show `itemID` (or `messageID`'s rows).
   mutating func requestTranscriptJump(itemID: String, messageID: String) {
-    transcriptJumpTarget = TranscriptJumpTarget(token: (transcriptJumpTarget?.token ?? 0) &+ 1, itemID: itemID, messageID: messageID)
+    transcriptJumpTarget = TranscriptJumpTarget(
+      token: (transcriptJumpTarget?.token ?? 0) &+ 1, sessionID: session?.id, itemID: itemID, messageID: messageID
+    )
   }
 }
 
@@ -99,7 +101,9 @@ extension SessionFeature {
       if let first = visible.first {
         state.requestTranscriptJump(itemID: first.id, messageID: Self.messageID(for: first))
       }
-      state.earlierHistoryError = state.earlierHistoryError ?? Self.requestJumpNotFound
+      // A load error already says why; otherwise the notice says the
+      // message wasn't found, apart from the load error that stops paging.
+      if state.earlierHistoryError == nil { state.requestJumpNotice = Self.requestJumpNotFound }
     } else if let last = visible.last {
       state.requestTranscriptJump(itemID: last.id, messageID: Self.messageID(for: last))
     }
@@ -251,7 +255,7 @@ extension SessionFeature {
       return .none
 
     case let .requestDock(.jumpTapped(id)):
-      guard let link = state.requestDock.jumpLink(for: id) else { return .none }
+      guard let link = state.routedJumpLink(for: id) else { return .none }
       // A subagent's request, docked in its family: it was asked in that
       // subagent's transcript, so Home opens it there with the jump.
       let owner = state.permissionRequests.first(where: { $0.id == id })?.sessionID
@@ -264,9 +268,18 @@ extension SessionFeature {
       return .send(.jumpToRequest(link))
 
     case let .jumpToRequest(link):
+      state.requestJumpNotice = nil
       // A screen just built for the jump holds cached rows or none: its
-      // first newest-page read lands it, without paging the cache.
+      // first newest-page read lands it, without paging the cache. Once
+      // that read has failed (offline, the rows last known) and no other
+      // is on its way, nothing else releases the link: rows already shown
+      // that hold the message land it at once.
       guard state.initialTranscriptIsFresh else {
+        if state.refreshFailed, state.refresh == nil,
+           state.visibleItems.contains(where: MessageRows(link.messageID).contains) {
+          state.pendingJump = nil
+          return runRequestJump(&state, RequestJumpSearch(link: link), paging: false)
+        }
         state.pendingJump = link
         return .none
       }

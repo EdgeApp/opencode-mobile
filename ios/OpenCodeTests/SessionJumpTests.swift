@@ -34,7 +34,7 @@ struct SessionJumpTests {
   }
 
   private func target(_ token: Int, itemID: String, messageID: String) -> TranscriptJumpTarget {
-    TranscriptJumpTarget(token: token, itemID: itemID, messageID: messageID)
+    TranscriptJumpTarget(token: token, sessionID: session.id, itemID: itemID, messageID: messageID)
   }
 
   @Test func aMessageInTheWindowIsShownOnce() async {
@@ -84,7 +84,9 @@ struct SessionJumpTests {
     // Ten Show Earlier steps at most: some only widen the window over rows already read.
     #expect((1...SessionFeature.requestJumpPageLimit).contains(pages.value))
     #expect(store.state.transcriptJumpTarget?.itemID == store.state.visibleItems.first?.id)
-    #expect(store.state.earlierHistoryError == SessionFeature.requestJumpNotFound)
+    #expect(store.state.requestJumpNotice == SessionFeature.requestJumpNotFound)
+    // Not a load failure: scrolling to the top still pages on its own.
+    #expect(store.state.earlierHistoryError == nil)
     #expect(store.state.requestJump == nil)
   }
 
@@ -181,6 +183,27 @@ struct SessionJumpTests {
     #expect(store.state.transcriptJumpTarget == nil)
     #expect(store.state.requestJump == nil)
     #expect(store.state.earlierHistoryError == nil, "top-edge paging and its Retry stay as they were")
+  }
+
+  /// The first read already failed (offline, the rows last known): a later
+  /// tap lands on rows that show the message at once, and waits otherwise.
+  @Test func aJumpAfterTheFirstReadFailedLandsOnTheRowsShown() async {
+    var shown = state(replies("old_", 2) + [reply("msg_ask")], fresh: false)
+    shown.refreshFailed = true
+    var store = TestStore(initialState: shown) { SessionFeature() }
+    store.exhaustivity = .off(showSkippedAssertions: false)
+    await store.send(.jumpToRequest(asking))
+    #expect(store.state.pendingJump == nil)
+    #expect(store.state.transcriptJumpTarget?.itemID == "msg_ask-tool-call_ask")
+
+    var missing = state(replies("old_", 2), fresh: false)
+    missing.refreshFailed = true
+    store = TestStore(initialState: missing) { SessionFeature() }
+    store.exhaustivity = .off(showSkippedAssertions: false)
+    await store.send(.jumpToRequest(asking))
+    #expect(store.state.pendingJump == asking)
+    #expect(store.state.transcriptJumpTarget == nil)
+    #expect(store.state.requestJumpNotice == nil, "nothing was searched")
   }
 
   @Test func anOfflinePageHoldsTheSearchForTheReconnect() async {

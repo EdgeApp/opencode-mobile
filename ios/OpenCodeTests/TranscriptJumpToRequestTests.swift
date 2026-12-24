@@ -1,4 +1,5 @@
 import ComposableArchitecture
+import SwiftUI
 import Testing
 import UIKit
 @testable import OpenCode
@@ -18,8 +19,8 @@ struct TranscriptJumpToRequestTests {
     .assistantMarkdown(id: "\(messageID)-text-0", blocks: OpenCodeMarkdownBlock.blocks(from: body))
   }
 
-  private func target(_ messageID: String, _ callID: String) -> TranscriptJumpTarget {
-    TranscriptJumpTarget(token: 1, itemID: "\(messageID)-tool-\(callID)", messageID: messageID)
+  private func target(_ messageID: String, _ callID: String, token: Int = 1, in sessionID: String = "ses_jump_list") -> TranscriptJumpTarget {
+    TranscriptJumpTarget(token: token, sessionID: sessionID, itemID: "\(messageID)-tool-\(callID)", messageID: messageID)
   }
 
   // MARK: Which row
@@ -71,7 +72,7 @@ struct TranscriptJumpToRequestTests {
     #expect(landing.itemID == "msg_u")
     let entries = TranscriptEntry.build(from: items)
     let id = TranscriptListViewController.jumpEntryID(
-      for: TranscriptJumpTarget(token: 1, itemID: landing.itemID, messageID: landing.messageID), in: entries
+      for: TranscriptJumpTarget(token: 1, sessionID: "ses_jump_list", itemID: landing.itemID, messageID: landing.messageID), in: entries
     )
     #expect(id != nil)
     #expect(entries.first { $0.id == id }?.contains(itemID: "msg_u") == true)
@@ -350,6 +351,22 @@ struct TranscriptJumpToRequestTests {
     #expect(h.controller.visit.pendingJumpTarget != nil, "token 1 again in the same session, after a swap: it jumps")
   }
 
+  /// Jump to question's not-found line sits in the history row, which a
+  /// load error alone used to hold; Retry stays the load error's.
+  @Test func theNotFoundNoticeShowsInTheHistoryRow() throws {
+    let h = try harness(items(), reduceMotion: true)
+    defer { h.window.isHidden = true }
+    #expect(!h.controller.dataSource.snapshot().itemIdentifiers.contains(.history))
+    var next = h.configuration
+    next.historyNotice = SessionFeature.requestJumpNotFound
+    h.controller.update(configuration: next, composerHeight: 80, top: .init(), reduceMotion: true, jumpRequest: 0)
+    h.list.setContentOffset(.zero, animated: false)
+    h.list.layoutIfNeeded()
+    #expect(h.controller.dataSource.snapshot().itemIdentifiers.first == .history)
+    let host = UIHostingController(rootView: TranscriptHistoryStatusView(isLoading: false, notice: SessionFeature.requestJumpNotFound, retry: {}))
+    #expect(host.sizeThatFits(in: CGSize(width: 402, height: 400)).height > 1, "the line takes its place")
+  }
+
   /// Each session's screen numbers its jumps from 1, and the list outlives
   /// a swapped-in session: the next session's first jump still runs.
   @Test func theFirstJumpAfterASessionChangeRuns() async throws {
@@ -363,8 +380,28 @@ struct TranscriptJumpToRequestTests {
     #expect(h.controller.visit.pendingJumpTarget != nil)
     var next = h.configuration
     next.sessionID = "ses_next"
-    h.controller.update(configuration: next, composerHeight: 80, top: .init(), reduceMotion: true, jumpRequest: 0, jumpTarget: target("msg_ask", "call_q"))
+    h.controller.update(configuration: next, composerHeight: 80, top: .init(), reduceMotion: true, jumpRequest: 0, jumpTarget: target("msg_ask", "call_q", in: "ses_next"))
     #expect(h.controller.visit.pendingJumpTarget != nil, "token 1 again, but in another session: it jumps")
+    #expect(h.controller.lastJumpTargetSessionID == "ses_next")
+  }
+
+  /// The bridge still holds the last session's target when the next one
+  /// swaps in: that target never runs there, and the new session's own
+  /// first jump (token 1 too) still does.
+  @Test func theLastSessionsTargetNeverRunsInTheNext() async throws {
+    let base = Array(items().prefix(4))
+    let h = try harness(base, reduceMotion: true)
+    defer { h.window.isHidden = true }
+    let stale = target("msg_ask", "call_q")
+    h.controller.update(configuration: h.configuration, composerHeight: 80, top: .init(), reduceMotion: true, jumpRequest: 0, jumpTarget: stale)
+    #expect(h.controller.visit.pendingJumpTarget != nil)
+    var next = h.configuration
+    next.sessionID = "ses_next"
+    h.controller.update(configuration: next, composerHeight: 80, top: .init(), reduceMotion: true, jumpRequest: 0, jumpTarget: stale)
+    #expect(h.controller.visit.pendingJumpTarget == nil, "the last session's target is not run against this one")
+    #expect(h.controller.lastJumpTargetSessionID == nil)
+    h.controller.update(configuration: next, composerHeight: 80, top: .init(), reduceMotion: true, jumpRequest: 0, jumpTarget: target("msg_ask", "call_q", in: "ses_next"))
+    #expect(h.controller.visit.pendingJumpTarget != nil, "this session's own token 1 runs")
     #expect(h.controller.lastJumpTargetSessionID == "ses_next")
   }
 }

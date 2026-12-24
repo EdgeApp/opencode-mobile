@@ -312,7 +312,7 @@ struct RequestDockView: View {
         .foregroundStyle(.secondary)
         .frame(minHeight: 44)
       }
-      if !isSheet, let requestID, store.requestDock.jumpLink(for: requestID) != nil {
+      if !isSheet, let requestID, store.state.routedJumpLink(for: requestID) != nil {
         jumpButton(requestID)
           .transition(.scale(scale: MotionReduce.scale(Motion.swapScale.value, reduceMotion: reducedMotion)).combined(with: .opacity))
       }
@@ -322,7 +322,7 @@ struct RequestDockView: View {
     .frame(minHeight: 44)
     .padding(.top, isSheet ? 0 : Self.headerTop)
     // A link that arrives after the request does swaps the button in.
-    .animation(Motion.swap.animation(reduceMotion: reducedMotion), value: requestID.flatMap(store.requestDock.jumpLink(for:)))
+    .animation(Motion.swap.animation(reduceMotion: reducedMotion), value: requestID.flatMap { store.state.routedJumpLink(for: $0) })
   }
 
   /// Jump to question: the chat goes to the message that asked, so its

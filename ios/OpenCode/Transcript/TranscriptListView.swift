@@ -40,6 +40,9 @@ extension EnvironmentValues {
 /// (Jump to question). `token` tells one ask from the next for the same row.
 nonisolated struct TranscriptJumpTarget: Equatable, Sendable {
   var token: Int
+  /// The session that asked for it: the list ignores another session's,
+  /// which its bridge can still hold as a new session swaps in.
+  var sessionID: String?
   /// The row to land on (the asking tool call), when the message has one.
   var itemID: String
   /// Its message: where to land when the call has no row of its own.

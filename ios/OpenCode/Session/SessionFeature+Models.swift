@@ -277,6 +277,7 @@ extension SessionFeature {
       // A Jump to question was for the session it was asked in.
       state.pendingJump = nil
       state.requestJump = nil
+      state.requestJumpNotice = nil
       state.transcriptJumpTarget = nil
       state.historyGeneration += 1
       state.earlierHistoryGeneration += 1

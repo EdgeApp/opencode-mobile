@@ -21,6 +21,9 @@ extension TranscriptListViewController {
     var hasEarlierItems: Bool
     var isLoadingEarlier: Bool
     var earlierHistoryError: String?
+    /// What the history row says when nothing failed: Jump to question
+    /// paged back as far as it goes without finding its message.
+    var historyNotice: String? = nil
     var isLoading: Bool
     var showsEmptyState: Bool = true
     var isRunning: Bool
@@ -67,6 +70,7 @@ extension TranscriptListViewController {
             lhs.hasEarlierItems == rhs.hasEarlierItems,
             lhs.isLoadingEarlier == rhs.isLoadingEarlier,
             lhs.earlierHistoryError == rhs.earlierHistoryError,
+            lhs.historyNotice == rhs.historyNotice,
             lhs.isLoading == rhs.isLoading,
             lhs.showsEmptyState == rhs.showsEmptyState,
             lhs.isRunning == rhs.isRunning,

@@ -306,6 +306,7 @@ extension TranscriptListViewController {
         TranscriptHistoryStatusView(
           isLoading: configuration.isLoadingEarlier,
           error: configuration.earlierHistoryError,
+          notice: configuration.historyNotice,
           retry: { [weak self] in self?.send(.showEarlierTapped) }
         )
       }
@@ -507,7 +508,8 @@ extension TranscriptListViewController {
       && configuration.earlierHistoryError == nil
       && !configuration.isDraft
       && (configuration.isLoading || configuration.showsEmptyState)
-    if !showsEmptyRow, configuration.hasEarlierItems || configuration.isLoadingEarlier || configuration.earlierHistoryError != nil {
+    if !showsEmptyRow, configuration.hasEarlierItems || configuration.isLoadingEarlier
+      || configuration.earlierHistoryError != nil || configuration.historyNotice != nil {
       items.append(.history)
     }
     if showsEmptyRow {

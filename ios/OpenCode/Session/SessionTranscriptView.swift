@@ -466,6 +466,7 @@ struct SessionTranscriptView: View {
       hasEarlierItems: store.hasEarlierItems,
       isLoadingEarlier: store.isLoadingEarlier,
       earlierHistoryError: store.earlierHistoryError,
+      historyNotice: store.requestJumpNotice,
       isLoading: store.isTranscriptLoading,
       showsEmptyState: store.showsEmptyState,
       isRunning: showsWorking,

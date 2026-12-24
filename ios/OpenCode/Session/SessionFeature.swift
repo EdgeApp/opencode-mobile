@@ -125,6 +125,10 @@ struct SessionFeature {
     var pendingJump: OpenCodeToolLink?
     /// Jump to question paging back through earlier history for its message.
     var requestJump: RequestJumpSearch?
+    /// The last jump paged back as far as it may without finding its
+    /// message: the history row says so until the next jump. Apart from
+    /// `earlierHistoryError`, so scrolling up still pages on its own.
+    var requestJumpNotice: String?
     /// The row the transcript is asked to show (`SessionScrollEdgeBridge.jumpTarget`).
     var transcriptJumpTarget: TranscriptJumpTarget?
     /// An automatic page failed because the server was unreachable; page
