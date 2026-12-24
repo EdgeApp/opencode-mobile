@@ -290,6 +290,9 @@ extension TranscriptListViewController {
     TranscriptMotionTrace.shared.note("reveal-new", ["g": configuration.newMessages?.generation ?? -1])
 #endif
     visit.prependLayoutAnchor = nil
+    // A New-messages slide replaces a jump's: it heads for the divider, and
+    // never tints the row the jump was for.
+    visit.revealEntry = nil
     let height = collectionView.bounds.height
     measuring {
       var start = collectionView.contentOffset.y
@@ -385,7 +388,7 @@ extension TranscriptListViewController {
   }
 
   /// Where the slide is headed: a jump's row, or the New divider.
-  private func revealTarget() -> CGFloat? {
+  func revealTarget() -> CGFloat? {
     if let entry = visit.revealEntry { return jumpOffset(for: entry) }
     return newMessagesTarget()
   }

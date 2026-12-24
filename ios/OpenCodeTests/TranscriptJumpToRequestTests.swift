@@ -208,6 +208,29 @@ struct TranscriptJumpToRequestTests {
     #expect(landed < cut)
   }
 
+  /// The screen leaving mid-glide (background, Settings, a pushed
+  /// subagent) lands the jump on its row, not on the New divider or the end.
+  @Test func aGlideCutShortByLeavingTheScreenLandsOnTheRow() async throws {
+    var rows: [OpenCodeTranscriptItem] = [.userText(id: "msg_u", text: "Run the checks"), tool("msg_run", "call_1"), tool("msg_run", "call_2", name: "shell")]
+    for index in 0..<40 {
+      rows.append(.userText(id: "msg_later_u\(index)", text: "Later \(index)"))
+      rows.append(text("msg_later_r\(index)", "Later answer \(index), long enough to take a couple of lines on a phone."))
+    }
+    let h = try harness(rows, reduceMotion: false)
+    defer { h.window.isHidden = true }
+    h.controller.update(
+      configuration: h.configuration, composerHeight: 80, top: .init(), reduceMotion: false, jumpRequest: 0,
+      jumpTarget: target("msg_run", "call_2")
+    )
+    #expect(h.controller.isRevealingForTesting)
+    let id = try #require(TranscriptListViewController.jumpEntryID(for: target("msg_run", "call_2"), in: h.configuration.entries))
+    let row = TranscriptListViewController.ItemID.message(h.controller.visit.entryStableIDs[id] ?? id)
+    let landed = try #require(h.controller.jumpOffset(for: row))
+    h.controller.landOffscreenMotion()
+    #expect(!h.controller.isRevealingForTesting)
+    #expect(abs(h.list.contentOffset.y - landed) < 1, "On the row: \(h.list.contentOffset.y) vs \(landed)")
+  }
+
   @Test func theTintFadesInThenOutAndIsRemoved() async throws {
     let cell = UICollectionViewCell(frame: CGRect(x: 0, y: 0, width: 300, height: 80))
     TranscriptJumpTint.pulse(in: cell)

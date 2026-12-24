@@ -547,7 +547,7 @@ extension TranscriptListViewController {
     let followed = visit.bottomSpring != nil || !visit.growths.isEmpty
     // A slide that can't finish on screen lands where it was going.
     if visit.revealGlide != nil {
-      if let target = newMessagesTarget() { moveOffset(to: target) }
+      if let target = revealTarget() { moveOffset(to: target) }
       finishReveal()
     }
     stopBottomSpring()
