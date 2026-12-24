@@ -218,6 +218,60 @@ struct SessionJumpTests {
     #expect(store.state.requestJump == nil)
   }
 
+  /// Home with `session` open and its child pushed over it.
+  private func homeWithChildPushed() -> HomeFeature.State {
+    var home = HomeFeature.State(server: server, snapshot: .init(projects: [], sessions: [session], activeSessionIDs: []))
+    home.sessionDetail = home.makeDetail(for: session, cachedItems: [])
+    home.pushSubagent(OpenCodeSession(id: "ses_child", title: "Child", projectID: "p", directory: "/p", updatedAt: .distantPast, parentID: session.id))
+    return home
+  }
+
+  private func homeStore(_ home: HomeFeature.State) -> TestStoreOf<HomeFeature> {
+    let store = TestStore(initialState: home) { HomeFeature() } withDependencies: { [session] in
+      $0.continuousClock = ImmediateClock()
+      $0.date.now = Date(timeIntervalSince1970: 100)
+      $0.openCodeClient.runningShells = { _, _ in [] }
+      $0.openCodeClient.runningJobs = { _, _ in [] }
+      $0.openCodeClient.modelCatalog = { _, _ in .init(models: [], defaultModel: nil) }
+      $0.openCodeClient.sessionFamily = { _, root in .init(sessions: [root], activeSessionIDs: []) }
+      $0.openCodeClient.familyPendingRequests = { _, _, _ in .init(permissions: [], forms: []) }
+      $0.openCodeClient.pendingInputs = { _, _ in [] }
+      $0.openCodeClient.homeAttention = { _, _, _ in [] }
+      $0.openCodeClient.transcript = { _, _, _ in [] }
+      $0.openCodeClient.viewSession = { _, _, _ in }
+      $0.openCodeClient.getSession = { _, _ in session }
+    }
+    store.exhaustivity = .off(showSkippedAssertions: false)
+    return store
+  }
+
+  /// On a pushed subagent the dock lists its family's requests: Jump on the
+  /// root's goes back to the root's screen rather than pushing it again.
+  @Test func jumpToTheRootsRequestFromAPushedSubagentGoesBackToTheRoot() async throws {
+    let home = homeWithChildPushed()
+    let top = try #require(home.subagentStack.ids.last)
+    let store = homeStore(home)
+    await store.send(.subagentStack(.element(id: top, action: .delegate(.jumpToSubagentRequest(session, asking)))))
+    await store.skipReceivedActions(strict: false)
+    #expect(store.state.subagentStack.isEmpty, "back to the root, not root → child → root")
+    #expect(store.state.topDetail?.session?.id == session.id)
+    #expect(store.state.sessionDetail?.pendingJump == asking, "the root's screen holds the jump for its first read")
+    await store.skipInFlightEffects(strict: false)
+  }
+
+  /// A sibling's request: pushed over the parent they share, in the child's place.
+  @Test func jumpToASiblingsRequestPushesItOverTheirParent() async throws {
+    let home = homeWithChildPushed()
+    let top = try #require(home.subagentStack.ids.last)
+    let sibling = OpenCodeSession(id: "ses_sibling", title: "Sibling", projectID: "p", directory: "/p", updatedAt: .distantPast, parentID: session.id)
+    let store = homeStore(home)
+    await store.send(.subagentStack(.element(id: top, action: .delegate(.jumpToSubagentRequest(sibling, asking)))))
+    await store.skipReceivedActions(strict: false)
+    #expect(store.state.subagentStack.map(\.session?.id) == [sibling.id])
+    #expect(store.state.subagentStack.last?.pendingJump == asking)
+    await store.skipInFlightEffects(strict: false)
+  }
+
   @Test func pickingAnotherFamilyMemberDropsAHeldJump() async {
     let child = OpenCodeSession(id: "ses_child", title: "Child", projectID: "p", directory: "/p", updatedAt: .distantPast, parentID: session.id)
     var initial = state(replies("old_", 3), fresh: false)

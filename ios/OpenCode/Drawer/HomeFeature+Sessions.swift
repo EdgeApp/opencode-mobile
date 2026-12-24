@@ -244,8 +244,22 @@ extension HomeFeature {
             .send(.sessionDetail(.presented(.jumpToRequest(link))))
           )
         }
+        // A screen already in the stack (the root, or a subagent under the
+        // top one) is gone back to, never pushed again; one that isn't is
+        // pushed over its parent, as tapping it in the drawer would.
         var reads: Effect<Action> = .none
-        if state.topDetail?.session?.id != session.id {
+        if state.sessionDetail?.session?.id == session.id {
+          state.popSubagents(toDepth: 0)
+        } else if let index = state.subagentStack.firstIndex(where: { $0.session?.id == session.id }) {
+          state.popSubagents(toDepth: index + 1)
+        } else {
+          if let parentID = session.parentID {
+            if let index = state.subagentStack.firstIndex(where: { $0.session?.id == parentID }) {
+              state.popSubagents(toDepth: index + 1)
+            } else if state.sessionDetail?.session?.id == parentID {
+              state.popSubagents(toDepth: 0)
+            }
+          }
           state.pushSubagent(session)
           reads = cancelBackgroundTranscriptReads(&state, including: [session.id])
         }
