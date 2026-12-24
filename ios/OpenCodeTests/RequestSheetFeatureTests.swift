@@ -326,6 +326,21 @@ struct RequestSheetFeatureTests {
     await store.skipInFlightEffects(strict: false)
   }
 
+  @Test func theDocksJumpOnASubagentsRequestPushesItAndJumpsThere() async {
+    let jumps = LockIsolated<[String]>([])
+    var state = home()
+    state.sessionDetail = state.makeDetail(for: upload, cachedItems: [])
+    state.sessionDetail?.familySessions = [upload, child]
+    state.sessionDetail?.formRequests = [question(session: "ses_child")]
+    state.sessionDetail?.beginAnswering()
+    let store = makeStore(state, jumps: jumps)
+    await store.send(.sessionDetail(.presented(.requestDock(.jumpTapped("frm_suite")))))
+    await store.skipReceivedActions(strict: false)
+    #expect(store.state.topDetail?.session?.id == "ses_child")
+    #expect(jumps.value == ["subagent"])
+    await store.skipInFlightEffects(strict: false)
+  }
+
   @Test func aRequestWithoutALinkOrNoLongerWaitingJumpsNowhere() async {
     let store = makeStore(home(permissions: [approval(sourced: false)]))
     await store.send(.answerTapped(upload.id))
