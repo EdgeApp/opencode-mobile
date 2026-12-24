@@ -169,6 +169,31 @@ struct RequestSheetFeatureTests {
     await store.skipInFlightEffects(strict: false)
   }
 
+  @Test func whatTheSheetAnsweredStaysAnsweredWhenTheSessionOpens() async {
+    let store = makeStore(home(forms: [question()]))
+    await store.send(.answerTapped(upload.id))
+    await store.send(.requestSheet(.presented(.formValueChanged(formID: "frm_suite", key: "q0", value: .string("Unit")))))
+    await store.send(.requestSheet(.presented(.formSubmitTapped("frm_suite"))))
+    await store.receive(\.requestSheet.presented.requestResponseFinished)
+    #expect(store.state.requestSheet == nil)
+    #expect(store.state.sessionSnapshots[upload.id]?.forms.isEmpty == true, "the snapshot no longer holds it")
+    await store.send(.sessionTapped(upload.id))
+    #expect(store.state.sessionDetail?.session?.id == upload.id)
+    #expect(store.state.sessionDetail?.formRequests.isEmpty == true, "the answered question never docks again")
+    #expect(store.state.sessionDetail?.isAnsweringRequest == false)
+    await store.skipInFlightEffects(strict: false)
+  }
+
+  @Test func closingTheSheetKeepsItsPicksForTheSession() async {
+    let store = makeStore(home(forms: [question()]))
+    await store.send(.answerTapped(upload.id))
+    await store.send(.requestSheet(.presented(.formValueChanged(formID: "frm_suite", key: "q0", value: .string("Integration")))))
+    await store.send(.requestSheet(.dismiss))
+    #expect(store.state.requestSheet == nil)
+    #expect(store.state.sessionSnapshots[upload.id]?.formAnswers["frm_suite"]?["q0"] == .string("Integration"))
+    await store.skipInFlightEffects(strict: false)
+  }
+
   @Test func allowingAnApprovalDismissesTheSheet() async {
     let store = makeStore(home(permissions: [approval()]))
     await store.send(.answerTapped(upload.id))

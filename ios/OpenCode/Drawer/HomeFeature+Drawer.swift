@@ -158,8 +158,13 @@ extension HomeFeature {
       // Answered (here or elsewhere) with nothing left waiting: the sheet
       // goes. Its answer's `.success` haptic has played.
       if let sheet = state.requestSheet, !sheet.hasPendingRequests, sheet.respondingRequestIDs.isEmpty {
-        state.requestSheet = nil
+        state.closeRequestSheet()
       }
+      return .none
+
+    case .requestSheet(.dismiss):
+      // Closed: what it answered stays answered when the session opens.
+      state.keepRequestSheetState()
       return .none
 
     case .requestSheet(.presented):
@@ -170,7 +175,7 @@ extension HomeFeature {
       if sheet.hasPendingRequests {
         state.requestSheetShowedRequest = true
       } else if state.requestSheetShowedRequest, sheet.respondingRequestIDs.isEmpty {
-        state.requestSheet = nil
+        state.closeRequestSheet()
       }
       return .none
 
@@ -719,7 +724,7 @@ extension HomeFeature {
       return .none
     }
     guard let link else { return .none }
-    state.requestSheet = nil
+    state.closeRequestSheet()
     // Home lists a page of roots, and only roots are its drawer's rows and
     // its attention's roots: a subagent comes from the sheet's family read
     // and is pushed over the root, through any subagents between them,
@@ -771,6 +776,31 @@ extension HomeFeature {
 }
 
 extension HomeFeature.State {
+  /// The sheet's requests, answers and completed IDs go into its session's
+  /// snapshot, so opening the session later never docks again what the
+  /// sheet answered (or seeds answers it changed) before the first read.
+  mutating func keepRequestSheetState() {
+    guard let sheet = requestSheet, let id = sheet.session?.id, var snapshot = sessionSnapshots[id] else { return }
+    snapshot.family = sheet.familySessions
+    snapshot.familyReadAt = sheet.familyReadAt
+    snapshot.permissions = sheet.permissionRequests
+    snapshot.forms = sheet.formRequests
+    snapshot.formAnswers = sheet.formAnswers
+    snapshot.questionPageIndices = sheet.questionPageIndices
+    snapshot.collapsedRequests = sheet.requestDock.collapsedRequestIDs
+    snapshot.answerDrafts = sheet.answerDraftsIncludingBar
+    snapshot.hasLoadedRequests = sheet.hasLoadedPendingRequests
+    snapshot.completedRequests = sheet.requestDock.completedRequestStorage
+    snapshot.selectedRequest = sheet.selectedRequestID
+    sessionSnapshots[id] = snapshot
+  }
+
+  /// The sheet goes, keeping what it answered (`keepRequestSheetState`).
+  mutating func closeRequestSheet() {
+    keepRequestSheetState()
+    requestSheet = nil
+  }
+
   /// The request sheet's screen state: built directly, never through
   /// `makeDetail` (no navigation step, voice retarget or consumed opening
   /// state), seeded from the session's snapshot, and read once: polling
