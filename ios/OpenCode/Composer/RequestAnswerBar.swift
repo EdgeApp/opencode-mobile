@@ -31,13 +31,19 @@ struct RequestAnswerField: View {
 /// The drawer's request sheet's answer row, in its bottom inset: the docked
 /// request's field (the session's composer text while it answers, so the
 /// dock's own rules apply) with Dismiss and Send for a question, or a
-/// reason with Deny for an approval. Allow Once and Always stay in the
-/// dock's body. No attachment or mic: the sheet's answers are typed.
+/// reason with Deny for an approval. Send follows the dock's bar
+/// (`requestBar`): disabled until the page is answered, Next until the last
+/// page, and absent for a form only the review sheet can show (Dismiss
+/// alone). Allow Once and Always stay in the dock's body. No attachment or
+/// mic: the sheet's answers are typed.
 struct RequestAnswerBar: View {
   @Bindable var store: StoreOf<SessionFeature>
   @FocusState private var focused: Bool
 
   enum Control: Equatable { case dismiss, send, deny }
+
+  /// The dock's bar for the docked request: what Send does and whether it can.
+  private var bar: RequestBar? { store.requestBar }
 
   private var id: String? { store.dockRequestID }
   private var isPermission: Bool { id.map { id in store.permissionRequests.contains { $0.id == id } } ?? false }
@@ -47,8 +53,17 @@ struct RequestAnswerBar: View {
   /// The buttons the row shows for the docked request.
   var controls: [Control] {
     guard id != nil, store.isAnsweringRequest else { return [] }
-    return isPermission ? [.deny] : [.dismiss, .send]
+    if isPermission { return [.deny] }
+    // A form too large for the dock answers in the review sheet only.
+    if case .decline = bar { return [.dismiss] }
+    return [.dismiss, .send]
   }
+
+  /// Send pages on until the last question, as the dock's bar does.
+  var sendsNext: Bool { bar.map { !$0.isLast } ?? false }
+
+  /// The page is answered: Send (or Next) can go.
+  var sendIsReady: Bool { bar?.isReady ?? false }
 
   /// The field's placeholder: the page's own answer, or what to do instead.
   var placeholder: String {
@@ -71,7 +86,8 @@ struct RequestAnswerBar: View {
       // What the row holds goes with it, as with the panel's ×.
       store.send(.formCancelTapped(id, message: words))
     case .send:
-      store.send(.formSubmitTapped(id))
+      // The dock's own send: Next until the last page, then the answer.
+      store.send(.requestBarSent(requestID: id))
     case .deny:
       store.send(.permissionReplyTapped(id, .reject, message: words))
     }
@@ -121,15 +137,17 @@ struct RequestAnswerBar: View {
         .disabled(responding)
         .accessibilityIdentifier("request-deny")
     case .send:
+      let next = sendsNext
       Button { tap(.send) } label: {
-        if responding { ProgressView() } else { Text("Send") }
+        if responding { ProgressView() } else { Text(next ? "Next" : "Send") }
       }
       .openCodePrimaryButton()
       .tint(Color(.label))
       .foregroundStyle(Color(.systemBackground))
-      .disabled(responding || settled)
-      .accessibilityLabel("Send")
-      .accessibilityIdentifier("request-send")
+      .disabled(responding || settled || !sendIsReady)
+      .accessibilityLabel(next ? "Next" : "Send")
+      .accessibilityHint(sendIsReady ? "" : "Choose an answer or type your own")
+      .accessibilityIdentifier(next ? "request-next" : "request-send")
     }
   }
 }

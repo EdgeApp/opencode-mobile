@@ -161,10 +161,34 @@ struct RequestSheetViewTests {
     let bar = RequestAnswerBar(store: store)
     #expect(bar.controls == [.dismiss, .send])
     #expect(bar.placeholder == "Answer in your own words")
+    #expect(bar.sendIsReady, "its words answer it")
+    #expect(!bar.sendsNext)
     bar.tap(.send)
     bar.tap(.dismiss)
-    #expect(sent.value.contains(.formSubmitTapped("frm_suite")))
+    #expect(sent.value.contains(.requestBarSent(requestID: "frm_suite")), "the dock's own send, which checks and pages")
     #expect(sent.value.contains(.formCancelTapped("frm_suite", message: "Run both")))
+    render(bar)
+  }
+
+  private var twoQuestions: OpenCodeFormRequest {
+    try! JSONDecoder().decode(OpenCodeFormRequest.self, from: Data(#"""
+    {"id":"frm_two","sessionID":"ses_upload","title":"Questions","metadata":{"kind":"question"},
+     "fields":[{"key":"q0","type":"string","title":"Suite","description":"Which suite?","options":[{"value":"Unit","label":"Unit"},{"value":"Integration","label":"Integration"}]},
+               {"key":"q1","type":"string","title":"Device","description":"Which device?","options":[{"value":"Phone","label":"Phone"},{"value":"Tablet","label":"Tablet"}]}]}
+    """#.utf8))
+  }
+
+  @Test func aMultiQuestionFormsSendWaitsForAnAnswerThenPagesOn() {
+    var state = sheet(forms: [twoQuestions])
+    var bar = RequestAnswerBar(store: recording(state, into: .init([])))
+    #expect(bar.controls == [.dismiss, .send])
+    #expect(!bar.sendIsReady, "nothing chosen yet")
+    #expect(bar.sendsNext, "page 1 of 2 goes on to the next")
+    render(bar)
+    state.formAnswers["frm_two"]?["q0"] = .string("Unit")
+    bar = RequestAnswerBar(store: recording(state, into: .init([])))
+    #expect(bar.sendIsReady)
+    #expect(bar.sendsNext)
     render(bar)
   }
 
